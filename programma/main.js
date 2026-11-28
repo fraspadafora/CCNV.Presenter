@@ -2,6 +2,8 @@
 /* Finestre di Proietta: regia e proiezione. Il resto vive in server.js e nella cartella web. */
 const { app, BrowserWindow, screen, ipcMain, session, powerSaveBlocker, Menu, shell, dialog, net, utilityProcess } = require('electron');
 const path = require('path');
+const fs = require('fs');
+const { Worker } = require('worker_threads');
 const server = require('./server');
 
 function start(cfg) {
@@ -132,12 +134,115 @@ function start(cfg) {
     asioProc().postMessage({ t: 'src', id: e.sender.id + '-' + (++asio.seq) }, [port]);
   });
 
+  /* ---------- uscita NDI: finestre invisibili disegnano la proiezione, un thread la manda in rete ---------- */
+  const NDI_DEF = { schermo: false, testo: false, audio: false, nome: 'Proietta', fps: 30 };
+  const ndiFile = path.join(cfg.dataDir, 'ndi.json');
+  const ndi = { cfg: Object.assign({}, NDI_DEF), worker: null, wins: {}, sigs: {}, available: null, err: '', version: '', sources: [], quitting: false };
+  try { Object.assign(ndi.cfg, JSON.parse(fs.readFileSync(ndiFile, 'utf8'))); } catch (e) {}
+  const ndiLibs = () => [process.env.PROIETTA_NDI_LIB, path.join(cfg.codeDir, 'ndi', process.platform === 'win32' ? 'Processing.NDI.Lib.x64.dll' : process.platform === 'darwin' ? 'libndi.dylib' : 'libndi.so.6')].filter(Boolean);
+  const nlog = (...a) => { try { if (srv) srv.log('ndi', ...a); } catch (e) {} };
+  const ndiPublic = () => ({ cfg: ndi.cfg, available: ndi.available, err: ndi.err, version: ndi.version, sources: ndi.sources });
+  const ndiBroadcast = () => { if (regia && !regia.isDestroyed()) regia.webContents.send('ndi', ndiPublic()); };
+  function ndiCheck() {
+    if (ndi.available !== null) return ndi.available;
+    try { const m = require('./ndi'); ndi.available = !!m.load(ndiLibs()); ndi.err = ndi.available ? '' : m.error(); ndi.version = ndi.available ? m.version() : ''; }
+    catch (e) { ndi.available = false; ndi.err = String(e && e.message || e); }
+    if (!ndi.available) nlog('libreria NDI non disponibile:', ndi.err);
+    return ndi.available;
+  }
+  function ndiWorker() {
+    if (ndi.worker) return ndi.worker;
+    const w = new Worker(path.join(cfg.codeDir, 'ndi-worker.js'), { workerData: { libs: ndiLibs(), debug: !!process.env.PROIETTA_NDI_DEBUG } });
+    w.on('message', m => {
+      if (m.t === 'error') { ndi.err = m.msg; nlog('errore:', m.msg); ndiBroadcast(); }
+      else if (m.t === 'open') { ndi.err = ''; nlog('sorgente attiva:', m.name, '(' + m.version + ')'); }
+      else if (m.t === 'stats') { ndi.sources = m.sources; ndiBroadcast(); }
+    });
+    w.on('error', e => nlog('il thread NDI si è fermato:', String(e && e.stack || e)));
+    w.on('exit', () => {
+      if (ndi.worker !== w) return;
+      ndi.worker = null; ndi.sources = [];
+      if (ndi.quitting) return;
+      Object.keys(ndi.wins).forEach(ndiClose);
+      setTimeout(ndiApply, 2000);                               // riparte da solo
+      ndiBroadcast();
+    });
+    ndi.worker = w;
+    return w;
+  }
+  function ndiOpen(kind) {
+    const c = ndi.cfg, name = (c.nome || 'Proietta') + ' - ' + (kind === 'testo' ? 'Testo' : 'Schermo');
+    const audio = kind === 'schermo' && !!c.audio, alpha = kind === 'testo';
+    ndiWorker().postMessage({ t: 'open', id: kind, name: name, alpha: alpha, fps: c.fps });
+    const w = new BrowserWindow({
+      // mezza misura a doppia densità: l'immagine esce sempre a 1920×1080, anche su un portatile con lo schermo più piccolo
+      show: false, width: 960, height: 540, useContentSize: true, frame: false, resizable: false, transparent: alpha,
+      backgroundColor: alpha ? '#00000000' : '#000000', skipTaskbar: true,
+      webPreferences: { offscreen: { deviceScaleFactor: 2 }, preload: preload, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
+    });
+    w.webContents.setFrameRate(c.fps);
+    w.webContents.on('paint', (e, dirty, img) => {
+      if (!ndi.worker) return;
+      const sz = img.getSize(), bm = img.toBitmap();
+      if ((sz.width !== 1920 || sz.height !== 1080) && !w._warned) { w._warned = true; nlog('attenzione: la pagina NDI ' + kind + ' esce a ' + sz.width + '×' + sz.height); }
+      const ab = bm.buffer.slice(bm.byteOffset, bm.byteOffset + bm.byteLength);
+      ndi.worker.postMessage({ t: 'frame', id: kind, buf: ab, w: sz.width, h: sz.height }, [ab]);
+    });
+    w.webContents.on('render-process-gone', () => { nlog('pagina NDI ' + kind + ' fermata: la riapro'); setTimeout(() => { if (ndi.wins[kind] === w && !w.isDestroyed()) w.reload(); }, 1000); });
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    w.loadURL(base + '/?ndi=' + kind + (audio ? '&ndiaudio=1' : '') + '#' + (alpha ? 'testo' : 'uscita'));
+    ndi.wins[kind] = w;
+    ndi.sigs[kind] = [c.nome, c.fps, audio].join('|');
+  }
+  function ndiClose(kind) {
+    const w = ndi.wins[kind];
+    delete ndi.wins[kind]; delete ndi.sigs[kind];
+    if (w && !w.isDestroyed()) w.destroy();
+    if (ndi.worker) ndi.worker.postMessage({ t: 'close', id: kind });
+  }
+  function ndiApply() {
+    if (!base) return;
+    const want = ['schermo', 'testo'].filter(k => ndi.cfg[k]);
+    if (want.length && !ndiCheck()) { ndiBroadcast(); return; }
+    ['schermo', 'testo'].forEach(k => {
+      const sig = [ndi.cfg.nome, ndi.cfg.fps, k === 'schermo' && !!ndi.cfg.audio].join('|');
+      if (want.indexOf(k) < 0) { if (ndi.wins[k]) ndiClose(k); return; }
+      if (ndi.wins[k] && ndi.sigs[k] === sig) return;
+      if (ndi.wins[k]) ndiClose(k);
+      ndiOpen(k);
+    });
+    if (!want.length && ndi.worker) { const w = ndi.worker; ndi.worker = null; ndi.sources = []; w.postMessage({ t: 'stop' }); }
+    ndiBroadcast();
+  }
+  const isNdiWin = wc => Object.keys(ndi.wins).find(k => ndi.wins[k] && !ndi.wins[k].isDestroyed() && ndi.wins[k].webContents === wc);
+  ipcMain.handle('ndi:state', e => { if (!isOurs(e.sender)) return null; ndiCheck(); return ndiPublic(); });
+  ipcMain.handle('ndi:set', (e, c) => {
+    if (!isOurs(e.sender) || !c) return null;
+    const n = ndi.cfg;
+    n.schermo = !!c.schermo; n.testo = !!c.testo; n.audio = !!c.audio;
+    if (typeof c.nome === 'string' && c.nome.trim()) n.nome = c.nome.trim().slice(0, 40);
+    if ([25, 30, 50, 60].indexOf(+c.fps) >= 0) n.fps = +c.fps;
+    try { fs.writeFileSync(ndiFile, JSON.stringify(n, null, 1)); } catch (err) { nlog('non riesco a salvare ndi.json', String(err)); }
+    nlog('impostazioni:', JSON.stringify(n));
+    ndiApply();
+    return ndiPublic();
+  });
+  ipcMain.on('ndi:port', e => {
+    const port = e.ports && e.ports[0];
+    if (!port) return;
+    const kind = isNdiWin(e.sender);
+    if (!kind) { try { port.close(); } catch (_) {} return; }
+    port.on('message', ev => { if (ndi.worker && ndi.wins[kind]) ndi.worker.postMessage({ t: 'audio', id: kind, buf: ev.data, rate: 48000 }); });
+    port.start();
+  });
+
   ipcMain.handle('displays', e => (isOurs(e.sender) ? displays() : []));
   ipcMain.handle('output:open', (e, id) => (isOurs(e.sender) ? openOutput(id) : false));
   ipcMain.handle('output:close', e => { if (isOurs(e.sender)) closeOutput(); return true; });
 
   app.on('window-all-closed', () => app.quit());
-  app.on('before-quit', () => { asio.quitting = true; try { if (asio.proc) asio.proc.kill(); } catch (e) {} try { if (srv) srv.close(); } catch (e) {} });
+  app.on('before-quit', () => { ndi.quitting = true; Object.keys(ndi.wins).forEach(k => { try { ndi.wins[k].destroy(); } catch (e) {} }); if (ndi.worker) { try { ndi.worker.terminate(); } catch (e) {} }
+    asio.quitting = true; try { if (asio.proc) asio.proc.kill(); } catch (e) {} try { if (srv) srv.close(); } catch (e) {} });
   process.on('uncaughtException', e => { try { if (srv) srv.log('errore', e); } catch (_) {} });
 
   app.whenReady().then(async () => {
@@ -169,11 +274,12 @@ function start(cfg) {
     regia.on('closed', () => { regia = null; closeOutput(); app.quit(); });
     regia.on('move', notify);
     regia.loadURL(base + '/');
+    if (ndi.cfg.schermo || ndi.cfg.testo) setTimeout(ndiApply, 800);        // l'uscita NDI riparte da sola
 
     const onScreens = () => { if (outDisplay !== null && !screen.getAllDisplays().some(d => d.id === outDisplay)) closeOutput(); else notify(); };
     screen.on('display-added', onScreens); screen.on('display-removed', onScreens); screen.on('display-metrics-changed', onScreens);
 
-    if (process.env.PROIETTA_TEST) require(process.env.PROIETTA_TEST)({ app: app, regia: regia, base: base, srv: srv, openOutput: openOutput, closeOutput: closeOutput, displays: displays, getOut: () => out, asio: asio });
+    if (process.env.PROIETTA_TEST) require(process.env.PROIETTA_TEST)({ app: app, regia: regia, base: base, srv: srv, openOutput: openOutput, closeOutput: closeOutput, displays: displays, getOut: () => out, asio: asio, ndi: ndi });
   });
 }
 

@@ -212,6 +212,8 @@ input[type=range]{accent-color:var(--cue);min-width:90px}
 .timer{font:500 30px/1 var(--mono);font-variant-numeric:tabular-nums}
 .timer.over{color:var(--live)}
 .out-row{display:flex;gap:8px;align-items:center}
+.out-h{margin:14px 0 2px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.ndibox{display:flex;flex-direction:column;gap:8px}
 .out-row div{flex:1;min-width:0}
 .mnav{display:none}
 .toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:8px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20;max-width:calc(100% - 32px);text-align:center}
@@ -342,6 +344,8 @@ dialog::backdrop{background:rgba(5,7,10,.72)}
 'use strict';
 let BOOT=null;
 const IS_MAIN=/[?&]main=1/.test(location.search);
+const IS_NDI=(location.search.match(/[?&]ndi=(schermo|testo)/)||[])[1]||'';   // finestra invisibile che alimenta una sorgente NDI
+const NDI_AUDIO=IS_NDI==='schermo'&&/[?&]ndiaudio=1/.test(location.search);
 fetch('/api/boot').then(r=>r.json()).then(b=>{ BOOT=b; setTimeout(main,0); },()=>{
   document.getElementById('app').textContent='Proietta non risponde. Controlla che il programma sia aperto: questa pagina riprova da sola.';
   setTimeout(()=>location.reload(),3000);
@@ -739,7 +743,20 @@ function runCmd(cmd){
   pushOut();
 }
 function command(cmd){ if(isMaster) runCmd(cmd); else Bus.send({t:'cmd',cmd:cmd}); }
-function sendOut(){ const o=S.out; o.theme=S.theme; o.logo=logoOut(); o.meter=S.ui.meter!==false; o.sink=S.ui.sink||''; o.audioAt=audioTarget(); o.ptr=S.live; Bus.send({t:'out',out:o}); }
+function liveInfo(){
+  const info={scaletta:S.playlist.title||null};
+  const tr=S.audio.cur>=0?S.audio.tracks[S.audio.cur]:null;
+  if(tr&&!player.paused) info.brano=tr.name;
+  const it=S.live.itemId?itemById(S.live.itemId):null;
+  if(!it) return info;
+  const sg=it.type==='song'?songById(it.songId):null;
+  info.tipo=it.type==='song'?(catOf(sg)===CAT_SONGS?'canto':'presentazione'):({bible:'bibbia',video:'video',image:'immagine',audio:'audio',youtube:'youtube',header:'intestazione'}[it.type]||it.type);
+  info.titolo=itemTitle(it);
+  if(sg) info.categoria=catOf(sg);
+  info.slide=S.live.idx+1; info.totali=slidesOf(it).length;
+  return info;
+}
+function sendOut(){ const o=S.out; o.info=liveInfo(); o.theme=S.theme; o.logo=logoOut(); o.meter=S.ui.meter!==false; o.sink=S.ui.sink||''; o.audioAt=audioTarget(); o.ptr=S.live; Bus.send({t:'out',out:o}); }
 function pushOut(){ sendOut(); if(V) V.update(); }
 
 /* ================= collegamento fra schede ================= */
@@ -891,7 +908,7 @@ function paintMedia(el,v,o,out){
       n.addEventListener('ended',()=>{ if(o.live) mediaEnded(v.run); });
       el._vEl=n;
     }else if(v&&v.kind==='youtube'){
-      n=h('iframe',{src:'https://www.youtube-nocookie.com/embed/'+encodeURIComponent(v.yt)+'?autoplay=1&controls=0&rel=0&playsinline=1&enablejsapi=1&iv_load_policy=3&mute='+(o.sound?0:1)+'&start='+Math.max(0,Math.floor(mediaPos(v)))+'&origin='+encodeURIComponent(location.origin),
+      n=h('iframe',{src:'https://www.youtube-nocookie.com/embed/'+encodeURIComponent(v.yt)+'?autoplay=1&controls=0&rel=0&playsinline=1&enablejsapi=1&iv_load_policy=3&mute='+(o.sound&&!IS_NDI?0:1)+'&start='+Math.max(0,Math.floor(mediaPos(v)))+'&origin='+encodeURIComponent(location.origin),
         allow:'autoplay; encrypted-media; fullscreen',referrerpolicy:'strict-origin-when-cross-origin',title:v.name});
       const f={el:n,ready:false,t:0,at:0,dur:NaN,state:-1,onEnded:()=>{ if(o.live) mediaEnded(v.run); }};
       el._yt=f; el._snd=!!o.sound; YT.push(f);
@@ -902,16 +919,17 @@ function paintMedia(el,v,o,out){
     swapLayer(el.children[1],n,o.anim);
   }
   if(!v||v.kind==='image') return;
-  const fresh=el._vRev!==v.rev, want=mediaPos(v), snd=!!o.sound;
+  const fresh=el._vRev!==v.rev, want=mediaPos(v), snd=!!o.sound&&!(IS_NDI&&v.kind==='youtube');
   el._vRev=v.rev;
   if(v.kind==='video'){
     const n=el._vEl; if(!n) return;
     n.muted=!snd;
-    if(snd) Route.want(n);
+    if(snd&&IS_NDI) NdiAudio.want(n);
+    else if(snd) Route.want(n);
     if(snd&&o.live&&!n._rsrc) Meter.attach(n);
     const sk=isAsioSink(out.sink)?'':(out.sink||'');
     if(snd&&!n._rsrc&&n.setSinkId&&el._sink!==sk){ el._sink=sk; const p=n.setSinkId(sk); if(p&&p.catch) p.catch(()=>{}); }
-    if(fresh||(!snd&&v.playing&&Math.abs(n.currentTime-want)>0.7)){ try{ n.currentTime=Math.max(0,want); }catch(e){} }
+    if(fresh||((!snd||IS_NDI)&&v.playing&&Math.abs(n.currentTime-want)>0.7)){ try{ n.currentTime=Math.max(0,want); }catch(e){} }
     if(v.playing){ if(n.paused&&!n.ended){ const p=n.play(); if(p&&p.catch) p.catch(()=>{}); } }
     else if(!n.paused) n.pause();
   }else{
@@ -1298,16 +1316,18 @@ const Meter=(function(){
 const isAsioSink=v=>/^asio:/.test(v||'');
 function asioDev(v){ const s=String(v||'').slice(5), i=s.lastIndexOf('|'); return {name:i<0?s:s.slice(0,i),first:i<0?0:(parseInt(s.slice(i+1),10)||0)}; }
 function asioLabel(d){ return d.name+' · canali '+(d.first+1)+'-'+(d.first+2); }
-const Route=(function(){
-  const PB=window.proietta||null, ok=!!(PB&&PB.asioState)&&BOOT.local;
-  let avail=true, st=null, ctx=null, node=null, mode=null, gen=-1, lv=[0,0], lvAt=0, busy=null, devs=null, listErr='', retry=0, sinkNow=null;
-  const els=[];
-  const CODE="class P extends AudioWorkletProcessor{constructor(){super();this.out=null;this.on=false;this.N=512;this.b=new Float32Array(this.N*2);this.i=0;this.pl=0;this.pr=0;this.k=0;"+
+/* worklet che raccoglie il suono stereo a blocchi da 512 campioni: usato per ASIO e per NDI */
+const PCM_WORKLET="class P extends AudioWorkletProcessor{constructor(){super();this.out=null;this.on=false;this.N=512;this.b=new Float32Array(this.N*2);this.i=0;this.pl=0;this.pr=0;this.k=0;"+
     "this.port.onmessage=e=>{const d=e.data;if(d.port)this.out=d.port;if('on' in d)this.on=d.on;};}"+
     "process(inp){const c=inp[0]||[],L=c[0],R=c[1]||c[0],n=L?L.length:128,send=this.on&&this.out;"+
     "for(let j=0;j<n;j++){const l=L?L[j]:0,r=R?R[j]:0;this.b[this.i++]=l;this.b[this.i++]=r;const al=l<0?-l:l,ar=r<0?-r:r;if(al>this.pl)this.pl=al;if(ar>this.pr)this.pr=ar;"+
     "if(this.i>=this.b.length){if(send){this.out.postMessage(this.b);this.b=new Float32Array(this.N*2);}this.i=0;if(++this.k>=3){this.port.postMessage([this.pl,this.pr]);this.pl=0;this.pr=0;this.k=0;}}}return true;}}"+
     "registerProcessor('proietta-asio',P);";
+const Route=(function(){
+  const PB=window.proietta||null, ok=!!(PB&&PB.asioState)&&BOOT.local&&!IS_NDI;
+  let avail=true, st=null, ctx=null, node=null, mode=null, gen=-1, lv=[0,0], lvAt=0, busy=null, devs=null, listErr='', retry=0, sinkNow=null;
+  const els=[];
+  const CODE=PCM_WORKLET;
   const sinkWanted=()=>{ const v=isMaster?(S.ui.sink||''):(S.out.sink||''); return isAsioSink(v)?'':v; };
   function connectPort(){
     const mc=new MessageChannel();
@@ -1385,6 +1405,23 @@ const Route=(function(){
     list(){ if(!ok) return Promise.resolve([]); return PB.asioList().then(r=>{ devs=(r&&r.devices)||[]; listErr=(r&&!r.ok&&r.err)||''; return devs; },()=>{ devs=[]; return devs; }); },
     test:w=>PB.asioTest(w)
   };
+})();
+
+const NdiAudio=(function(){
+  if(!NDI_AUDIO||!window.proietta) return {want(){}};
+  let ctx=null, node=null;
+  const ready=(async()=>{
+    try{ ctx=new AudioContext({sampleRate:48000,latencyHint:'playback',sinkId:{type:'none'}}); }
+    catch(e){ ctx=new AudioContext({sampleRate:48000,latencyHint:'playback'}); try{ await ctx.setSinkId({type:'none'}); }catch(_){} }
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([PCM_WORKLET],{type:'text/javascript'})));
+    node=new AudioWorkletNode(ctx,'proietta-asio',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit',channelInterpretation:'speakers'});
+    node.connect(ctx.destination);
+    const mc=new MessageChannel();
+    node.port.postMessage({port:mc.port1},[mc.port1]);
+    node.port.postMessage({on:true});
+    window.postMessage({proiettaNdi:1},location.origin,[mc.port2]);
+  })().catch(()=>{ ctx=null; });
+  return { want(el){ if(!el||el._nsrc) return; ready.then(()=>{ if(!ctx||!node||el._nsrc) return; try{ el._nsrc=ctx.createMediaElementSource(el); el._nsrc.connect(node); }catch(e){} }); } };
 })();
 
 /* ================= finestra del canto o della presentazione ================= */
@@ -2010,6 +2047,7 @@ function mountRegia(root){
   }});
   R.peers=h('p',{class:'note'});
   R.outs=h('div',{class:'outs'});
+  if(window.proietta&&window.proietta.onNdi) window.proietta.onNdi(s=>{ ndiNow=s; renderNdi(); pills(); });
   const extras=h('div',{class:'extras'},
     h('section',{class:'card'},h('h2',{text:'Prossima slide'}),h('div',{class:'next-row'},R.next,R.nextLab)),
     h('section',{class:'card'},h('h2',{text:'Timer per il palco'}),R.timer,
@@ -2322,14 +2360,17 @@ function mountRegia(root){
     R.pl.querySelectorAll('.row').forEach(r=>r.classList.toggle('is-live',rowOn&&r.dataset.id===S.live.itemId));
   }
   function pills(){
-    let main=0,net=0,palco=0;
-    S.peers.forEach(p=>{ if(p.view==='palco') palco++; else if(p.main) main++; else net++; });
-    R.pills.replaceChildren(
+    let main=0,net=0,palco=0,stato=0;
+    const nd=ndiNow&&ndiNow.sources?ndiNow.sources.reduce((a,x)=>a+(x.conns||0),0):0, ndOn=!!(ndiNow&&ndiNow.sources&&ndiNow.sources.length);
+    S.peers.forEach(p=>{ if(p.ndi) return; if(p.view==='stato') stato++; else if(p.view==='palco') palco++; else if(p.main) main++; else net++; });
+    R.pills.replaceChildren(...[
       h('span',{class:'pill'+(main?' on':'')},h('i'),'Proiettore'),
       h('span',{class:'pill'+(net?' on':'')},h('i'),'Rete'+(net>1?' · '+net:'')),
-      h('span',{class:'pill'+(palco?' on':'')},h('i'),'Palco'+(palco>1?' · '+palco:'')));
-    R.peers.textContent=(main||net||palco)
-      ?'Collegati adesso: '+[main?'la proiezione su questo computer':'',net?net+(net===1?' uscita in rete':' uscite in rete'):'',palco?palco+(palco===1?' schermo di palco':' schermi di palco'):''].filter(Boolean).join(', ')+'.'
+      h('span',{class:'pill'+(palco?' on':'')},h('i'),'Palco'+(palco>1?' · '+palco:'')),
+      ndOn?h('span',{class:'pill'+(nd?' on':''),title:nd?'Ricevitori NDI collegati: '+nd:'Uscita NDI attiva, nessun ricevitore collegato'},h('i'),'NDI'+(nd>1?' · '+nd:'')):null,
+      stato?h('span',{class:'pill on',title:'Un programma di regia legge lo stato della proiezione'},h('i'),'Regia'):null].filter(Boolean));
+    R.peers.textContent=(main||net||palco||nd||stato)
+      ?'Collegati adesso: '+[main?'la proiezione su questo computer':'',net?net+(net===1?' uscita in rete':' uscite in rete'):'',palco?palco+(palco===1?' schermo di palco':' schermi di palco'):'',nd?nd+(nd===1?' ricevitore NDI':' ricevitori NDI'):'',stato?'la regia':''].filter(Boolean).join(', ')+'.'
       :'Nessuna uscita collegata.';
   }
   function copyBtn(text){
@@ -2337,6 +2378,48 @@ function mountRegia(root){
       const b=e.currentTarget, no=()=>toast('Non riesco a copiare: seleziona l’indirizzo a mano.');
       try{ navigator.clipboard.writeText(text).then(()=>{ b.textContent='Copiato'; setTimeout(()=>{ b.textContent='Copia'; },1500); },no); }catch(_){ no(); }
     }});
+  }
+  function renderNdi(){
+    const el=window.proietta, s=ndiNow, box=R.ndi;
+    if(!box||!box.isConnected||!s) return;
+    const c=s.cfg, set=p=>{ Object.assign(c,p); el.ndiSet(c).then(x=>{ ndiNow=x; renderNdi(); pills(); }); };
+    const tog=(k,label)=>h('button',{class:'btn btn--sm',type:'button',id:'ndi-'+k,'aria-pressed':String(!!c[k]),text:label,onclick:()=>set({[k]:!c[k]})});
+    box.replaceChildren(h('h3',{class:'out-h',text:'NDI per la regia'}));
+    if(s.available===false){
+      box.append(h('p',{class:'note',text:'Per mandare la proiezione alla regia via NDI installa su questo computer NDI Tools, gratuito, da ndi.video. Poi chiudi e riapri Proietta.'}));
+      if(s.err) box.append(h('p',{class:'note',text:'Dettaglio: '+s.err}));
+      return;
+    }
+    const name=h('input',{type:'text',id:'ndi-name',autocomplete:'off',maxlength:40,value:c.nome,onchange:()=>{ const v=name.value.trim().replace(/[^\w .\-àèéìòù]/gi,''); if(v&&v!==c.nome) set({nome:v}); else name.value=c.nome; }});
+    const fps=h('select',{id:'ndi-fps',onchange:()=>set({fps:+fps.value})});
+    [25,30,50,60].forEach(v=>fps.append(h('option',{value:String(v),text:v+' fotogrammi al secondo'})));
+    fps.value=String(c.fps);
+    box.append(h('div',{class:'bar'},tog('schermo','Schermo intero'),tog('testo','Solo testo, trasparente'),tog('audio','Audio dei video')),
+      h('div',{class:'two'},h('div',{class:'fld'},h('label',{for:'ndi-name',text:'Nome delle sorgenti'}),name),h('div',{class:'fld'},h('label',{for:'ndi-fps',text:'Frequenza'}),fps)));
+    const src=s.sources||[];
+    if(c.schermo||c.testo){
+      [['schermo','Schermo'],['testo','Testo']].forEach(x=>{
+        if(!c[x[0]]) return;
+        const st=src.find(y=>y.id===x[0]), n=st?st.conns:0;
+        box.append(h('div',{class:'out-row'},h('div',null,c.nome+' - '+x[1],h('span',{class:'sub',text:!st?'avvio…':n?(n===1?'1 ricevitore collegato':n+' ricevitori collegati'):'in attesa della regia'}))));
+      });
+      box.append(h('p',{class:'note',text:'In regia scegli l’ingresso NDI con il nome di questo computer seguito da «'+c.nome+' - Schermo» o «'+c.nome+' - Testo». Il testo ha il fondo trasparente, da mettere sopra le camere.'}));
+    }
+    if(c.audio) box.append(h('p',{class:'note',text:'L’audio dei video va anche nell’NDI. Se il suono di Proietta arriva già alla regia dal mixer, spegnilo: si sentirebbe doppio. I video di YouTube e i brani della scheda Audio non passano dall’NDI.'}));
+    if(s.err) box.append(h('p',{class:'err',text:s.err}));
+  }
+  function statoBox(u){
+    const box=h('div',{class:'ndibox'}), url=u+'/api/stato';
+    const pin=h('input',{type:'text',id:'stato-pin',autocomplete:'off',inputmode:'numeric',maxlength:12,placeholder:'Nessun PIN',onchange:()=>{
+      const v=pin.value.trim().replace(/[^0-9A-Za-z]/g,''); pin.value=v;
+      api('PUT','/api/settings',{pin:v}).then(()=>toast(v?'PIN salvato':'PIN tolto'),()=>toast('Non riesco a salvare il PIN.'));
+    }});
+    api('GET','/api/settings').then(r=>{ pin.value=(r&&r.pin)||''; }).catch(()=>{});
+    box.append(h('h3',{class:'out-h',text:'Stato per la regia'}),
+      h('div',{class:'out-row'},h('div',null,'Cosa è in onda, in formato JSON',h('span',{class:'sub url',text:url})),copyBtn(url)),
+      h('div',{class:'fld'},h('label',{for:'stato-pin',text:'PIN per leggerlo, facoltativo'}),pin),
+      h('p',{class:'note',text:'Il programma di regia può leggere da qui cosa sta proiettando Proietta. È solo un aiuto: la regia scarica la scaletta da Planning Center per conto suo e funziona anche se questo computer è spento.'}));
+    return box;
   }
   function renderOuts(){
     const el=window.proietta, urls=BOOT.info.urls||[];
@@ -2368,6 +2451,8 @@ function mountRegia(root){
           h('div',{class:'out-row'},h('div',null,r[0],h('span',{class:'sub url',text:r[1]})),copyBtn(r[1]))));
         if(urls.length>1) R.outs.append(h('p',{class:'note',text:'Questo computer ha più indirizzi di rete. Se il primo non risponde prova con '+urls.slice(1).map(x=>x.replace('http://','')).join(' oppure ')+'.'}));
       }else R.outs.append(h('p',{class:'note',text:'Questo computer non è collegato a una rete: gli altri computer non possono ricevere la proiezione.'}));
+      if(el&&el.ndiState){ R.ndi=h('div',{class:'ndibox'}); R.outs.append(R.ndi); el.ndiState().then(s=>{ ndiNow=s; renderNdi(); pills(); },()=>{}); }
+      if(urls.length) R.outs.append(statoBox(urls[0]));
     };
     if(el&&el.displays) el.displays().then(build,()=>build(null)); else build(null);
   }
@@ -2727,18 +2812,18 @@ function hud(root){
   const el=h('div',{class:'hud'},
     h('button',{class:'btn',type:'button',text:'Schermo intero',onclick:fullscreen}),
     BOOT.local&&!IS_MAIN?h('button',{class:'btn',type:'button',text:'Torna alla regia',onclick:()=>go('regia')}):null);
-  if(IS_MAIN) el.hidden=true;
+  if(IS_MAIN||IS_NDI) el.hidden=true;
   let tm=0;
   const show=()=>{ el.classList.add('show'); clearTimeout(tm); tm=setTimeout(()=>el.classList.remove('show'),2600); };
   root.addEventListener('pointermove',show); root.addEventListener('pointerdown',show);
   return {el:el,show:show};
 }
-let lvlTimer=0;
+let lvlTimer=0, ndiNow=null;
 function mountOut(root,key){
   root.className='outwrap'+(key?' key':'');
   const st=h('div',{class:'stage'+(key?' key':'')}), hd=hud(root);
   root.append(st,hd.el);
-  if(!key&&BOOT.local&&!IS_MAIN) hd.show();
+  if(!key&&BOOT.local&&!IS_MAIN&&!IS_NDI) hd.show();
   if(IS_MAIN&&!lvlTimer){
     let hot=false;
     lvlTimer=setInterval(()=>{
@@ -2748,7 +2833,7 @@ function mountOut(root,key){
     },80);
   }
   let first=true;
-  return { update(){ paintStage(st,S.out,{anim:!first,bg:!key,live:IS_MAIN,sound:IS_MAIN&&S.out.audioAt==='main'}); first=false; } };
+  return { update(){ paintStage(st,S.out,{anim:!first,bg:!key,live:IS_MAIN,sound:(IS_MAIN&&S.out.audioAt==='main')||NDI_AUDIO}); first=false; } };
 }
 
 /* ================= vista: palco ================= */
@@ -2782,6 +2867,7 @@ function mountPalco(root){
 /* ================= avvio e cambio vista ================= */
 function hashView(){
   const x=(location.hash||'').replace('#','');
+  if(IS_NDI) return IS_NDI==='testo'?'testo':'uscita';
   if(['uscita','testo','palco'].indexOf(x)>=0) return x;
   return BOOT.local&&!IS_MAIN?'regia':'uscita';
 }
@@ -2795,7 +2881,7 @@ function mountView(name){
   V=name==='regia'?mountRegia(root):name==='palco'?mountPalco(root):mountOut(root,name==='testo');
   if(isMaster&&!player._rsrc) Meter.attach(player);
   V.update();
-  Bus.hello({t:'hello',view:name,main:IS_MAIN});
+  Bus.hello({t:'hello',view:name,main:IS_MAIN,ndi:IS_NDI});
   if(isMaster) sendOut();
 }
 function go(name){
@@ -2833,6 +2919,7 @@ if(v0==='regia'&&BOOT.out){
   if(p&&itemById(p.itemId)){ S.live=p; if(S.playlist.items.some(i=>i.id===p.itemId)) S.selId=p.itemId; }
 }
 if(v0==='regia') S.out.logo=logoOut();
+['play','pause','ended'].forEach(ev=>player.addEventListener(ev,()=>{ if(isMaster) sendOut(); }));
 mountView(v0);
 Route.init();
 if(v0==='regia'){ applySink(); pcoAuto(); }

@@ -4,7 +4,7 @@ M='/home/claude/tools/media/'; B='/home/claude/tools/bibtest/'; DATA='/tmp/pdata
 shutil.rmtree(DATA, ignore_errors=True)
 env=dict(os.environ, PROIETTA_PCO_BASE='http://127.0.0.1:4699/services/v2')
 mock=subprocess.Popen(['node','/home/claude/app/test/mock_pco.js','4699'],stdout=subprocess.DEVNULL)
-srv=subprocess.Popen(['node','/home/claude/app/programma/server.js',DATA,str(PORT)],env=env,stdout=subprocess.DEVNULL)
+srv=subprocess.Popen(['node','/home/claude/ccnv.presenter/programma/server.js',DATA,str(PORT)],env=env,stdout=subprocess.DEVNULL)
 time.sleep(1.2)
 url='http://127.0.0.1:%d'%PORT; errs=[]
 ip=[l for l in subprocess.check_output(['hostname','-I']).decode().split() if not l.startswith('127.')][0]

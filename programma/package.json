@@ -11,6 +11,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "koffi": "^2.15.6",
     "ws": "^8.23.0"
   }
 }

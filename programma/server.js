@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const pco = require('./pco');
 
-const VERSION = '0.6';
+const VERSION = '0.7';
 const KV_KEYS = ['lib', 'pl', 'theme', 'bibs', 'bibCur', 'bgs', 'ui', 'cats', 'mcat', 'yt', 'logo'];
 const KINDS = {
   video: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi'],
@@ -46,7 +46,7 @@ function start(opts) {
   let media = readJson(path.join(dataDir, 'media.json'), []);
   const saveMedia = () => writeJson(path.join(dataDir, 'media.json'), media);
   const saveSettings = () => writeJson(path.join(dataDir, 'impostazioni.json'), settings);
-  let lastOut = null;
+  let lastOut = null, lastOutAt = 0;
 
   function mediaView(m) { return { id: m.id, name: m.name, kind: m.kind, url: '/media/' + m.id + '/' + encodeURIComponent(m.name + '.' + ext(m.path)), missing: !fs.existsSync(m.path) }; }
   function fontsList() {
@@ -57,6 +57,27 @@ function start(opts) {
     const out = []; const ifs = os.networkInterfaces();
     Object.keys(ifs).forEach(n => (ifs[n] || []).forEach(i => { if (i.family === 'IPv4' && !i.internal) out.push('http://' + i.address + ':' + port); }));
     return out;
+  }
+  /* stato della proiezione per un programma di regia: sola lettura, PIN facoltativo */
+  const pinOk = v => !settings.pin || String(v || '') === String(settings.pin);
+  const plainText = t => !t ? '' : t.parts ? t.parts.map(p => (t.parts.length > 1 ? p.n + ' ' : '') + p.t).join(' ') : String(t.lines || '');
+  function stato() {
+    const o = lastOut || {}, i = o.info || {}, md = o.media || null, t = (o.textOn && o.text) ? o.text : null;
+    const tm = { video: 'video', image: 'immagine', youtube: 'youtube' };
+    let regia = false; clients.forEach(c => { if (c.view === 'regia') regia = true; });
+    return {
+      programma: 'Proietta', versione: VERSION, ora: new Date().toISOString(),
+      aggiornato: lastOutAt ? new Date(lastOutAt).toISOString() : null,
+      regiaAperta: regia,
+      inOnda: o.black ? 'nero' : md ? (tm[md.kind] || 'video') : t ? 'testo' : (o.bg ? 'sfondo' : 'vuoto'),
+      nero: !!o.black,
+      elemento: i.tipo ? { tipo: i.tipo, titolo: i.titolo || '', categoria: i.categoria || null, slide: i.slide || null, slideTotali: i.totali || null } : null,
+      testo: t ? { sezione: t.label || null, riferimento: t.ref || null, contenuto: plainText(t) } : null,
+      media: md ? { tipo: tm[md.kind] || md.kind, nome: md.name || '', inRiproduzione: !!md.playing } : null,
+      sfondo: o.bg ? { nome: o.bg.name || '', tipo: o.bg.kind || null } : null,
+      brano: i.brano || null,
+      scaletta: { titolo: i.scaletta || null, prossimo: o.next ? { sezione: o.next.label || null, contenuto: plainText(o.next) } : null }
+    };
   }
   function pcoCfg() { const p = settings.pco || {}; return { appId: p.appId || '', secret: p.secret || '', fetch: opts.fetch, base: opts.pcoBase || process.env.PROIETTA_PCO_BASE || undefined, gap: process.env.PROIETTA_PCO_GAP ? +process.env.PROIETTA_PCO_GAP : undefined }; }
 
@@ -116,6 +137,11 @@ function start(opts) {
       });
     }
     if (p === '/api/fonts' && method === 'GET') return send(res, 200, fontsList());
+    if (p === '/api/stato' && method === 'GET') {
+      if (!pinOk(q.get('pin') || req.headers['x-proietta-pin'])) return fail(res, 401, 'PIN mancante o sbagliato');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      return send(res, 200, stato());
+    }
     if (!local) return fail(res, 403, 'solo dal computer della regia');
     if (req.headers['x-proietta'] !== '1') return fail(res, 403, 'richiesta non valida');
 
@@ -178,7 +204,7 @@ function start(opts) {
       fs.writeFileSync(path.join(dirs.fonts, name), await readBody(req, 32 << 20));
       return send(res, 200, { name: path.basename(name, path.extname(name)), file: name });
     }
-    if (p === '/api/settings' && method === 'GET') { const c = pcoCfg(); return send(res, 200, { pco: { appId: c.appId, hasSecret: !!c.secret } }); }
+    if (p === '/api/settings' && method === 'GET') { const c = pcoCfg(); return send(res, 200, { pco: { appId: c.appId, hasSecret: !!c.secret }, pin: settings.pin || '' }); }
     if (p === '/api/settings' && method === 'PUT') {
       const body = JSON.parse((await readBody(req, 1 << 20)).toString('utf8'));
       if (body.pco) {
@@ -187,8 +213,9 @@ function start(opts) {
         if (typeof body.pco.secret === 'string' && body.pco.secret.trim()) settings.pco.secret = body.pco.secret.trim();
         if (body.pco.clear) settings.pco = {};
       }
+      if (typeof body.pin === 'string') settings.pin = body.pin.replace(/[^0-9A-Za-z]/g, '').slice(0, 12);
       saveSettings();
-      const c = pcoCfg(); return send(res, 200, { pco: { appId: c.appId, hasSecret: !!c.secret } });
+      const c = pcoCfg(); return send(res, 200, { pco: { appId: c.appId, hasSecret: !!c.secret }, pin: settings.pin || '' });
     }
     if (p.indexOf('/api/pco/') === 0 && method === 'GET') {
       const c = pcoCfg();
@@ -238,7 +265,7 @@ function start(opts) {
   const clients = new Set();
   const tell = (c, m) => { try { c.ws.send(JSON.stringify(m)); } catch (e) {} };
   function peers() {
-    const list = []; clients.forEach(c => { if (c.view && c.view !== 'regia') list.push({ view: c.view, local: c.local, main: !!c.main }); });
+    const list = []; clients.forEach(c => { if (c.view && c.view !== 'regia') list.push({ view: c.view, local: c.local, main: !!c.main, ndi: c.ndi || '' }); });
     clients.forEach(c => { if (c.view === 'regia') tell(c, { t: 'peers', peers: list }); });
     if (opts.onPeers) { try { opts.onPeers(list); } catch (e) {} }
   }
@@ -253,16 +280,26 @@ function start(opts) {
       ws.on('message', data => {
         let m; try { m = JSON.parse(data.toString()); } catch (e) { return; }
         if (m.t === 'hello') {
+          if (m.view === 'stato') {
+            if (!pinOk(m.pin)) { tell(c, { t: 'errore', msg: 'PIN mancante o sbagliato' }); try { c.ws.close(4001, 'pin'); } catch (e) {} return; }
+            c.view = 'stato'; tell(c, { t: 'stato', stato: stato() }); peers(); return;
+          }
           c.view = c.local ? String(m.view || 'uscita') : (['testo', 'palco'].indexOf(m.view) >= 0 ? m.view : 'uscita');
           c.main = c.local && !!m.main;
+          c.ndi = c.local && /^(schermo|testo)$/.test(m.ndi || '') ? m.ndi : '';
           if (c.view !== 'regia' && lastOut) tell(c, { t: 'out', out: lastOut });
           peers();
         } else if (m.t === 'out') {
           if (!c.local || c.view !== 'regia') return;
-          lastOut = m.out;
-          clients.forEach(o => { if (o !== c && o.view) tell(o, { t: 'out', out: lastOut }); });
+          lastOut = m.out; lastOutAt = Date.now();
+          let st = null;
+          clients.forEach(o => {
+            if (o === c || !o.view) return;
+            if (o.view === 'stato') tell(o, { t: 'stato', stato: st || (st = stato()) });
+            else tell(o, { t: 'out', out: lastOut });
+          });
         } else if (m.t === 'cmd') {
-          if (!c.local) return;
+          if (!c.local || c.view === 'stato') return;
           clients.forEach(o => { if (o.view === 'regia') tell(o, { t: 'cmd', cmd: m.cmd, run: m.run, val: m.val }); });
         }
       });

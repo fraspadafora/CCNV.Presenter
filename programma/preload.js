@@ -14,11 +14,16 @@ contextBridge.exposeInMainWorld('proietta', {
   asioOpen: dev => ipcRenderer.invoke('asio:open', dev),
   asioClose: () => ipcRenderer.invoke('asio:close'),
   asioTest: what => ipcRenderer.invoke('asio:test', what),
-  onAsio: cb => { ipcRenderer.on('asio', (e, s) => { try { cb(s); } catch (_) {} }); }
+  onAsio: cb => { ipcRenderer.on('asio', (e, s) => { try { cb(s); } catch (_) {} }); },
+  /* uscita NDI */
+  ndiState: () => ipcRenderer.invoke('ndi:state'),
+  ndiSet: c => ipcRenderer.invoke('ndi:set', c),
+  onNdi: cb => { ipcRenderer.on('ndi', (e, s) => { try { cb(s); } catch (_) {} }); }
 });
 
 /* la pagina consegna qui il canale del suono; lo giro al processo principale senza passare dalla pagina */
 window.addEventListener('message', e => {
-  if (e.source !== window || !e.data || e.data.proiettaAsio !== 1 || !e.ports || !e.ports[0]) return;
-  ipcRenderer.postMessage('asio:port', null, [e.ports[0]]);
+  if (e.source !== window || !e.data || !e.ports || !e.ports[0]) return;
+  if (e.data.proiettaAsio === 1) ipcRenderer.postMessage('asio:port', null, [e.ports[0]]);
+  else if (e.data.proiettaNdi === 1) ipcRenderer.postMessage('ndi:port', null, [e.ports[0]]);
 });

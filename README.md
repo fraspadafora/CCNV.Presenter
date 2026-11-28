@@ -6,7 +6,9 @@ Programma di proiezione per il culto, pensato per sostituire ProPresenter con le
 - Versetti biblici: inclusa la Riveduta (Luzzi); altre versioni si caricano da file (Zefania, OSIS, USFX, JSON, testo).
 - Video, audio e YouTube in scaletta e in libreria.
 - Uscita audio su qualsiasi scheda, anche Dante Virtual Soundcard in ASIO (solo Windows), con barre del livello.
-- Schermo intero e solo testo per vMix su un altro computer (`http://IP-del-computer:4680/#uscita` e `/#testo`), più una vista palco (`/#palco`).
+- Uscita NDI per la regia: schermo intero e solo testo con trasparenza, con l'audio dei video (serve NDI Tools sul computer).
+- Stato di cosa è in onda, leggibile in rete dal programma di regia (vedi `docs/integrazione-regia.md`).
+- Schermo intero e solo testo come pagine web per vMix su un altro computer (`http://IP-del-computer:4680/#uscita` e `/#testo`), più una vista palco (`/#palco`).
 - Scalette e canti da Planning Center, con allineamento della libreria.
 
 ## Scaricare e installare
@@ -45,6 +47,8 @@ La cartella `dati` (canti, scalette, impostazioni, logo, credenziali di Planning
 | `programma/server.js` | Server locale (porta 4680) con archivio, file, Planning Center, collegamento in tempo reale |
 | `programma/pco.js` | Planning Center Services: scalette, canti, testo senza accordi |
 | `programma/asio-host.js`, `asio-worker.js` | Processo audio separato che manda il suono alla scheda ASIO (RtAudio tramite audify) |
+| `programma/ndi.js`, `ndi-worker.js` | Uscita NDI: collegamento alla libreria NDI installata (tramite koffi) e invio dei fotogrammi |
+| `docs/integrazione-regia.md` | Come il programma di regia riceve NDI e lo stato della proiezione |
 | `programma/web/index.html` | Tutta l'interfaccia: regia, uscita, solo testo, palco |
 | `programma/asio/win32-x64/` | Componente ASIO per Windows e librerie Visual C++ |
 | `test/` | Prove automatiche (browser con Playwright, Electron con xvfb, Planning Center finto) |
@@ -56,6 +60,7 @@ Per creare i pacchetti: `cd build && npm install && ./pacchetti.sh` (serve `zip`
 
 ## Componenti di terze parti
 
-- Electron (MIT), ws (MIT), audify e RtAudio (MIT, vedi `programma/asio/win32-x64/`), librerie Microsoft Visual C++ (ridistribuibili).
+- Electron (MIT), ws (MIT), koffi (MIT), audify e RtAudio (MIT, vedi `programma/asio/win32-x64/`), librerie Microsoft Visual C++ (ridistribuibili).
+- NDI® è un marchio registrato di Vizrt NDI AB (https://ndi.video). La libreria NDI non è inclusa: si installa con NDI Tools.
 - Font da Fontsource (SIL Open Font License).
 - Bibbia Riveduta (Luzzi), di pubblico dominio, da open-bibles.
