@@ -1,0 +1,45 @@
+# Crea i pacchetti di Proietta (Windows, Mac, aggiornamento) e li pubblica nelle Release.
+# Parte da solo quando si carica un'etichetta di versione (per esempio v0.7),
+# oppure a mano dalla scheda Actions con "Run workflow".
+name: Pacchetti
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Etichetta della versione da pubblicare (per esempio v0.6)'
+        required: true
+permissions:
+  contents: write
+jobs:
+  pacchetti:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Strumenti
+        run: cd build && npm install --no-audit --no-fund
+      - name: Pacchetti
+        run: cd build && ./pacchetti.sh
+      - name: Pubblica nella Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          VER=$(node -p "require('./boot/package.json').version")
+          cat > note.md <<NOTE
+          **Quale file scaricare**
+          - \`Proietta-$VER-Windows.zip\`: installazione completa per Windows (estrai in una cartella scrivibile, per esempio C:\\Proietta).
+          - \`Proietta-$VER-Mac.tar.gz\`: installazione completa per Mac con Apple Silicon.
+          - \`Proietta-$VER-aggiornamento.zip\`: solo la cartella \`programma\`, per aggiornare un'installazione esistente senza toccare i dati.
+
+          Istruzioni complete nel README.
+          NOTE
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.zip dist/*.tar.gz --clobber
+          else
+            gh release create "$TAG" dist/*.zip dist/*.tar.gz --title "Proietta $VER" --notes-file note.md --target "$GITHUB_SHA"
+          fi
