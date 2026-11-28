@@ -1,0 +1,9 @@
+{
+ "name": "proietta",
+ "productName": "Proietta",
+ "version": "0.6.0",
+ "description": "Proiezione di testi, versetti, video e audio",
+ "main": "main.js",
+ "private": true,
+ "author": "Proietta"
+}

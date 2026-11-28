@@ -1,0 +1,10 @@
+# dati della chiesa: restano sul computer, mai nel repository
+dati/
+# strumenti e pacchetti generati
+build/node_modules/
+dist/
+stage/
+*.zip
+*.tar.gz
+.DS_Store
+Thumbs.db

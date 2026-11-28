@@ -1,0 +1,24 @@
+'use strict';
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+contextBridge.exposeInMainWorld('proietta', {
+  /* percorso sul disco di un file scelto dall'utente: serve a usarlo dove si trova, senza copiarlo */
+  pathFor: file => { try { return webUtils.getPathForFile(file) || ''; } catch (e) { return ''; } },
+  displays: () => ipcRenderer.invoke('displays'),
+  openOutput: id => ipcRenderer.invoke('output:open', id),
+  closeOutput: () => ipcRenderer.invoke('output:close'),
+  onDisplays: cb => { ipcRenderer.on('displays', () => { try { cb(); } catch (e) {} }); },
+  /* uscita ASIO (solo Windows): il suono passa al motore audio di Proietta */
+  asioState: () => ipcRenderer.invoke('asio:state'),
+  asioList: () => ipcRenderer.invoke('asio:list'),
+  asioOpen: dev => ipcRenderer.invoke('asio:open', dev),
+  asioClose: () => ipcRenderer.invoke('asio:close'),
+  asioTest: what => ipcRenderer.invoke('asio:test', what),
+  onAsio: cb => { ipcRenderer.on('asio', (e, s) => { try { cb(s); } catch (_) {} }); }
+});
+
+/* la pagina consegna qui il canale del suono; lo giro al processo principale senza passare dalla pagina */
+window.addEventListener('message', e => {
+  if (e.source !== window || !e.data || e.data.proiettaAsio !== 1 || !e.ports || !e.ports[0]) return;
+  ipcRenderer.postMessage('asio:port', null, [e.ports[0]]);
+});

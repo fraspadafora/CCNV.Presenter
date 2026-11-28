@@ -1,0 +1,61 @@
+# Proietta
+
+Programma di proiezione per il culto, pensato per sostituire ProPresenter con le sole funzioni che servono: è più leggero e ha un flusso di lavoro simile.
+
+- Testi dei canti (di solito tutto il testo in una slide, anche su due colonne) e presentazioni di testo, con font, sfondi immagine e video, logo della chiesa.
+- Versetti biblici: inclusa la Riveduta (Luzzi); altre versioni si caricano da file (Zefania, OSIS, USFX, JSON, testo).
+- Video, audio e YouTube in scaletta e in libreria.
+- Uscita audio su qualsiasi scheda, anche Dante Virtual Soundcard in ASIO (solo Windows), con barre del livello.
+- Schermo intero e solo testo per vMix su un altro computer (`http://IP-del-computer:4680/#uscita` e `/#testo`), più una vista palco (`/#palco`).
+- Scalette e canti da Planning Center, con allineamento della libreria.
+
+## Scaricare e installare
+
+Scarica l'ultima versione dalla pagina **Releases** del repository.
+
+**Windows**
+1. Estrai `Proietta-<versione>-Windows.zip` in una cartella dove puoi scrivere, per esempio `C:\Proietta` (non in "Programmi").
+2. Apri `Proietta.exe`. Se compare "PC protetto da Windows", scegli "Ulteriori informazioni" e poi "Esegui comunque".
+3. Quando il firewall lo chiede, consenti l'accesso sulle reti private: serve per vMix.
+
+**Mac (Apple Silicon)**
+1. Estrai `Proietta-<versione>-Mac.tar.gz` in `Applicazioni` del tuo utente.
+2. L'app non è firmata da Apple. Se macOS dice che è danneggiata, da Terminale:
+   ```
+   xattr -cr ~/Applications/Proietta
+   codesign --force --deep --sign - ~/Applications/Proietta/Proietta.app
+   ```
+
+## Aggiornare
+
+Il codice sta nella cartella `programma` accanto all'applicazione. Per aggiornare:
+1. chiudi Proietta;
+2. rinomina la vecchia `programma` (per esempio `programma-vecchia`);
+3. estrai `Proietta-<versione>-aggiornamento.zip` al suo posto;
+4. riapri Proietta.
+
+La cartella `dati` (canti, scalette, impostazioni, logo, credenziali di Planning Center) non va mai toccata: per una copia di sicurezza basta copiarla.
+
+## Com'è fatto
+
+| Percorso | Contenuto |
+|---|---|
+| `boot/` | Avvio dell'applicazione: cerca la cartella `programma` accanto all'app |
+| `programma/main.js` | Finestre (regia e proiettore), permessi, motore audio ASIO |
+| `programma/server.js` | Server locale (porta 4680) con archivio, file, Planning Center, collegamento in tempo reale |
+| `programma/pco.js` | Planning Center Services: scalette, canti, testo senza accordi |
+| `programma/asio-host.js`, `asio-worker.js` | Processo audio separato che manda il suono alla scheda ASIO (RtAudio tramite audify) |
+| `programma/web/index.html` | Tutta l'interfaccia: regia, uscita, solo testo, palco |
+| `programma/asio/win32-x64/` | Componente ASIO per Windows e librerie Visual C++ |
+| `test/` | Prove automatiche (browser con Playwright, Electron con xvfb, Planning Center finto) |
+| `build/` | Script per creare i pacchetti |
+
+Per provarlo senza pacchetti: `node programma/server.js ./dati 4680` e apri `http://127.0.0.1:4680` in Chrome.
+
+Per creare i pacchetti: `cd build && npm install && ./pacchetti.sh` (serve `zip`).
+
+## Componenti di terze parti
+
+- Electron (MIT), ws (MIT), audify e RtAudio (MIT, vedi `programma/asio/win32-x64/`), librerie Microsoft Visual C++ (ridistribuibili).
+- Font da Fontsource (SIL Open Font License).
+- Bibbia Riveduta (Luzzi), di pubblico dominio, da open-bibles.

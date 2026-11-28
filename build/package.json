@@ -1,0 +1,9 @@
+{
+  "name": "proietta-build",
+  "private": true,
+  "description": "Strumenti per creare i pacchetti di Proietta per Windows e Mac",
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "electron": "45.2.1"
+  }
+}
