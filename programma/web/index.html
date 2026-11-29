@@ -40,6 +40,7 @@ button{cursor:pointer}
 .st-text{position:absolute;inset:7%}
 .st-box{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:var(--vp,center)}
 .st-inner{font-family:var(--ff);font-weight:var(--fw,800);font-size:calc(var(--fs,8) * 1cqh * var(--fit,1));line-height:var(--lh,1.25);color:var(--fc,#fff);text-align:var(--ta,center);text-transform:var(--tt,none);text-shadow:var(--sh,none);white-space:pre-line;text-wrap:balance;overflow-wrap:break-word}
+.st-box.bib .st-inner{text-align:var(--tab,left);text-wrap:pretty}
 .st-ref{font-size:.5em;font-weight:500;opacity:.85;margin-top:.9em;text-transform:none;letter-spacing:.02em}
 .st-vn{font-size:.5em;vertical-align:.7em;opacity:.75;margin-right:.3em;font-weight:500}
 .st-logo{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .3s}
@@ -434,7 +435,7 @@ const BGS=[
  {id:'brace',name:'Brace, in movimento',kind:'css',anim:true,css:'linear-gradient(120deg,#2b0d0d,#7a2a14,#c2571a,#5a1620,#2b0d0d)'}
 ];
 const FONTS=['Montserrat','Oswald','Lato','Playfair Display','Bebas Neue','Sistema'];
-const DEF_THEME={font:'Montserrat',size:8,bold:true,upper:false,shadow:true,align:'center',vpos:'centro',color:'#ffffff',lh:1.25,songMode:'tutto',cols:'auto'};
+const DEF_THEME={font:'Montserrat',size:8,bold:true,upper:false,shadow:true,align:'center',alignBible:'left',vpos:'centro',color:'#ffffff',lh:1.25,songMode:'tutto',cols:'auto'};
 const KIND={strofa:'#4f8fe6',rit:'#e0568c',pre:'#3fb6a8',bridge:'#9a6bdc',tag:'#e3a03a',edge:'#7d8697',altro:'#7d8697',bibbia:'#5fb56b',video:'#f08a4b',audio:'#b7c24a'};
 function kindOf(l){
   l=norm(l);
@@ -835,6 +836,7 @@ function applyTheme(el,th){
   st.setProperty('--lh',th.lh);
   st.setProperty('--fc',th.color);
   st.setProperty('--ta',th.align);
+  st.setProperty('--tab',th.alignBible||'left');
   st.setProperty('--tt',th.upper?'uppercase':'none');
   st.setProperty('--sh',th.shadow?'0 .06em .22em rgba(0,0,0,.8),0 0 .7em rgba(0,0,0,.45)':'none');
   st.setProperty('--vp',{alto:'flex-start',centro:'center',basso:'flex-end'}[th.vpos]||'center');
@@ -863,7 +865,7 @@ function makeText(t){
       lines.append(document.createTextNode(p.t+(i<t.parts.length-1?' ':'')));
     });
   }else lines.textContent=t.lines;
-  return h('div',{class:'st-box'},h('div',{class:'st-inner'},lines,t.ref?h('div',{class:'st-ref',text:t.ref}):null));
+  return h('div',{class:'st-box'+(t.parts?' bib':'')},h('div',{class:'st-inner'},lines,t.ref?h('div',{class:'st-ref',text:t.ref}):null));
 }
 function swapLayer(host,node,anim){
   const old=Array.prototype.slice.call(host.children);
@@ -2714,7 +2716,8 @@ function mountRegia(root){
       h('div',{class:'fld'},h('label',{for:'th-size',text:'Dimensione'}),h('input',{type:'range',id:'th-size',min:4,max:14,step:0.5,value:t.size,oninput:e=>set('size',+e.target.value)})),
       h('div',{class:'fld'},h('label',{for:'th-lh',text:'Interlinea'}),h('input',{type:'range',id:'th-lh',min:1,max:1.7,step:0.05,value:t.lh,oninput:e=>set('lh',+e.target.value)})),
       h('div',{class:'fld'},h('span',{text:'Stile'}),h('div',{class:'bar'},tog('bold','Grassetto'),tog('upper','Maiuscolo'),tog('shadow','Ombra'))),
-      h('div',{class:'fld'},h('span',{text:'Allineamento'}),seg('align',[['left','Sinistra'],['center','Centro'],['right','Destra']],'Allineamento')),
+      h('div',{class:'fld'},h('span',{text:'Allineamento dei canti'}),seg('align',[['left','Sinistra'],['center','Centro'],['right','Destra']],'Allineamento dei canti')),
+      h('div',{class:'fld'},h('span',{text:'Allineamento dei versetti'}),seg('alignBible',[['left','Sinistra'],['center','Centro'],['right','Destra']],'Allineamento dei versetti')),
       h('div',{class:'fld'},h('span',{text:'Posizione'}),seg('vpos',[['alto','Alto'],['centro','Centro'],['basso','Basso']],'Posizione')),
       h('div',{class:'fld'},h('label',{for:'th-color',text:'Colore del testo'}),h('input',{type:'color',id:'th-color',value:t.color,oninput:e=>set('color',e.target.value)}))));
   }
