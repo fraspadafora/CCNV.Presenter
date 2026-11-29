@@ -4,7 +4,7 @@ Programma di proiezione per il culto, pensato per sostituire ProPresenter con le
 
 - Testi dei canti (di solito tutto il testo in una slide, anche su due colonne) e presentazioni di testo, con font, sfondi immagine e video, logo della chiesa.
 - Versetti biblici: inclusa la Riveduta (Luzzi); altre versioni si caricano da file (Zefania, OSIS, USFX, JSON, testo). Hanno un allineamento proprio, separato da quello dei canti (di serie a sinistra).
-- Video, audio e YouTube in scaletta e in libreria.
+- Video, audio e YouTube in scaletta e in libreria, con anteprima (fotogramma del video, immagine, copertina dell’audio) e nome modificabile.
 - Uscita audio su qualsiasi scheda, anche Dante Virtual Soundcard in ASIO (solo Windows), con barre del livello.
 - Uscita NDI per la regia: schermo intero e solo testo con trasparenza, con l'audio dei video (serve NDI Tools sul computer).
 - Stato di cosa è in onda, leggibile in rete dal programma di regia (vedi `docs/integrazione-regia.md`).

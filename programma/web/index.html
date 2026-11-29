@@ -131,6 +131,7 @@ button{cursor:pointer}
 .grid--card{display:block}
 .media{display:flex;flex-direction:column;gap:12px;max-width:560px;padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 .media-prev{display:block;width:100%;aspect-ratio:16/9;background:#000;border-radius:5px;object-fit:contain}
+.media-prev--cover{aspect-ratio:auto;height:180px;width:auto;max-width:100%;margin:0 auto;object-fit:contain;background:none}
 .media-prev--au{display:grid;place-items:center;aspect-ratio:auto;min-height:110px;background:var(--bg);color:var(--k);font-size:44px}
 .media input[type=range]{flex:1;min-width:140px}
 .btn:disabled{opacity:.45;cursor:default}
@@ -174,6 +175,14 @@ input[type=range]{accent-color:var(--cue);min-width:90px}
 #au-seek{flex:1;min-width:140px}
 .tracks{display:flex;flex-direction:column;gap:2px}
 .row.is-play .dot{background:var(--ok)}
+.lthumb{position:relative;flex:none;width:64px;height:36px;border-radius:4px;overflow:hidden;background:#07080b;border:1px solid var(--line);display:grid;place-items:center;color:var(--k,var(--muted));font-size:15px;line-height:1}
+.lthumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.lthumb .bd{position:absolute;right:2px;bottom:2px;font-size:8.5px;font-weight:700;line-height:1;padding:2px 3px;border-radius:3px;background:rgba(0,0,0,.72);color:#fff;letter-spacing:.02em}
+.lthumb--txt{padding:3px 4px;color:#e8ecf3;font-size:6.4px;font-weight:700;line-height:1.2;text-align:center;white-space:pre-line;overflow:hidden;border-top:2px solid var(--k,var(--muted))}
+.lthumb--txt span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.lthumb--off{opacity:.4}
+.row.is-live .lthumb{outline:2px solid var(--live);outline-offset:1px}
+.row.is-play .lthumb{outline:2px solid var(--ok);outline-offset:1px}
 
 .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 18px}
 .fld{display:flex;flex-direction:column;gap:5px;align-items:flex-start}
@@ -389,6 +398,45 @@ function api(method,url,body,raw){
     return j;
   }));
 }
+const Thumbs=(function(){
+  const q=[], tried=new WeakSet(); let busy=false;
+  function want(m){
+    if(!BOOT.local||!m||m.thumb||m.missing||tried.has(m)||(m.kind!=='video'&&m.kind!=='image')) return;
+    tried.add(m); q.push(m); setTimeout(next,400);
+  }
+  function next(){
+    if(busy||!q.length) return;
+    busy=true; const m=q.shift();
+    grab(m).then(b=>b?api('POST','/api/media/'+m.id+'/anteprima',b,true):null)
+      .then(v=>{ if(v&&v.thumb){ m.thumb=v.thumb; UI.library(); } },()=>{})
+      .then(()=>{ busy=false; setTimeout(next,60); });
+  }
+  function shot(src,w,h,done){
+    if(!w||!h) return done(null);
+    const s=Math.min(1,384/w), c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(w*s)); c.height=Math.max(1,Math.round(h*s));
+    try{ c.getContext('2d').drawImage(src,0,0,c.width,c.height); c.toBlob(done,'image/jpeg',.82); }catch(e){ done(null); }
+  }
+  function grab(m){
+    return new Promise(res=>{
+      let over=false;
+      const fin=b=>{ if(over) return; over=true; clearTimeout(t); if(v){ v.removeAttribute('src'); try{ v.load(); }catch(e){} } res(b||null); };
+      const t=setTimeout(()=>fin(null),20000);
+      let v=null;
+      if(m.kind==='image'){
+        const im=new Image();
+        im.onload=()=>shot(im,im.naturalWidth,im.naturalHeight,fin); im.onerror=()=>fin(null);
+        im.src=m.url; return;
+      }
+      v=document.createElement('video'); v.muted=true; v.preload='auto'; v.playsInline=true;
+      v.onloadedmetadata=()=>{ const d=v.duration; v.currentTime=isFinite(d)&&d>0?Math.min(d*0.1,8):0.5; };
+      v.onseeked=()=>shot(v,v.videoWidth,v.videoHeight,fin);
+      v.onerror=()=>fin(null);
+      v.src=m.url;
+    });
+  }
+  return {want:want};
+})();
 const store={
   q:{}, t:0,
   get(k,d){ const v=BOOT.kv[k]; return v===undefined||v===null?d:v; },
@@ -511,11 +559,11 @@ function libCat(){ const c=S.ui.libCat; return (c===CAT_ALL||FIXED_CATS.indexOf(
 function libEntries(){
   const out=[];
   S.library.forEach(s=>out.push({key:'lib:'+s.id,kind:'pres',cat:catOf(s),name:s.title,s:s}));
-  const add=(m,kind)=>out.push({key:'med:'+m.id,id:m.id,kind:kind,name:m.name,m:m});
+  const add=(m,kind)=>out.push({key:'med:'+m.id,id:m.id,kind:kind,name:m.name,m:m,thumb:m.thumb});
   Object.keys(S.videos).forEach(k=>add(S.videos[k],'video'));
   Object.keys(S.images).forEach(k=>add(S.images[k],'image'));
   S.audio.tracks.forEach(t=>{ if(!t.fixed) add(t,'audio'); });
-  S.missing.forEach(m=>out.push({key:'med:'+m.id,id:m.id,kind:m.kind,name:m.name,missing:true}));
+  S.missing.forEach(m=>out.push({key:'med:'+m.id,id:m.id,kind:m.kind,name:m.name,missing:true,thumb:m.thumb}));
   S.yts.forEach(y=>out.push({key:'ytl:'+y.id,id:y.id,kind:'youtube',name:y.name,ytId:y.ytId}));
   out.forEach(e=>{ if(!e.cat) e.cat=mediaCat(e); });
   return out;
@@ -599,7 +647,7 @@ function putMedia(m){
   if(m.kind==='video') S.videos[m.id]=m;
   else if(m.kind==='image') S.images[m.id]=m;
   else{ const i=S.audio.tracks.findIndex(t=>t.id===m.id); if(i>=0) S.audio.tracks[i]=m; else S.audio.tracks.push(m); }
-  probe(m);
+  probe(m); Thumbs.want(m);
   return m;
 }
 function addMedia(f,replaceId,kinds){
@@ -1559,6 +1607,32 @@ function openCat(name,done){
   catDlg.showModal();
 }
 
+/* ================= rinominare un elemento della libreria ================= */
+let renDlg=null; const RnD={};
+function openRename(name,kind,done){
+  if(!renDlg){
+    RnD.name=h('input',{type:'text',id:'ren-name',autocomplete:'off',maxlength:120});
+    RnD.note=h('p',{class:'note'});
+    RnD.err=h('p',{class:'err',role:'alert'});
+    renDlg=h('dialog',{'aria-labelledby':'ren-h'},h('form',{class:'dlg',onsubmit:e=>{ e.preventDefault(); RnD.onSave(); }},
+      h('h2',{id:'ren-h',text:'Rinomina'}),
+      h('div',{class:'fld'},h('label',{for:'ren-name',text:'Nome in libreria'}),RnD.name),
+      RnD.note,RnD.err,
+      h('div',{class:'dlg-f'},h('span',{class:'sp'}),
+        h('button',{class:'btn',type:'button',text:'Annulla',onclick:()=>renDlg.close()}),
+        h('button',{class:'btn btn--cue',type:'submit',text:'Salva'}))));
+    document.body.append(renDlg);
+  }
+  RnD.name.value=name; RnD.err.textContent='';
+  RnD.note.textContent=kind==='youtube'?'Cambia solo il nome mostrato in Proietta: il video su YouTube non cambia.':'Cambia il nome mostrato in Proietta, anche nelle scalette. Il file sul computer resta com’è.';
+  RnD.onSave=()=>{
+    const v=RnD.name.value.replace(/\s+/g,' ').trim();
+    if(!v){ RnD.err.textContent='Scrivi un nome.'; return; }
+    renDlg.close(); if(v!==name) done(v);
+  };
+  renDlg.showModal(); RnD.name.select();
+}
+
 /* ================= YouTube ================= */
 let ytDlg=null; const Y={};
 function openYt(toLib,cat){
@@ -2153,6 +2227,19 @@ function mountRegia(root){
     S.selId=it.id; renderPlaylist(); renderLibrary(); renderGrid();
     toast('Aggiunto alla scaletta');
   }
+  const GLYPH={video:'▶',audio:'♪',image:'▣',youtube:'▶'}, BADGE={video:'VIDEO',audio:'AUDIO',image:'IMG',youtube:'YT'};
+  function libThumb(e){
+    if(e.s){
+      const sec=e.s.sections.find(x=>x.slides.some(t=>String(t).trim()));
+      const first=sec?String(sec.slides.find(t=>String(t).trim())).split('\n').slice(0,3).join('\n'):'';
+      return h('span',{class:'lthumb lthumb--txt','aria-hidden':'true',style:'--k:'+(e.cat===CAT_SONGS?KIND.strofa:KIND.tag)},h('span',{text:first||e.name}));
+    }
+    const t=h('span',{class:'lthumb'+(e.missing?' lthumb--off':''),'aria-hidden':'true',style:'--k:'+(e.kind==='youtube'?'#ff4e45':KIND[e.kind==='audio'?'audio':'video'])},GLYPH[e.kind]||'•');
+    const src=e.kind==='youtube'?'https://i.ytimg.com/vi/'+e.ytId+'/mqdefault.jpg':e.thumb;
+    if(src){ const im=h('img',{src:src,alt:'',loading:'lazy',decoding:'async'}); im.onerror=()=>im.remove(); t.append(im); }
+    if(src&&e.kind!=='image') t.append(h('span',{class:'bd',text:BADGE[e.kind]}));
+    return t;
+  }
   function renderLibrary(){
     const cur=libCat(), q=norm(R.q.value.trim()), ents=libEntries();
     fillCats(ents); libButtons(cur);
@@ -2171,13 +2258,14 @@ function mountRegia(root){
       else{
         const kn=TYPE_NAME[e.kind];
         sub=e.missing?kn+' · file non trovato':kn+((e.kind==='video'||e.kind==='audio')&&isFinite(e.m.dur)?' · '+fmtDur(e.m.dur):'')+(all&&isCustomCat(e.cat)?' · '+e.cat:'');
-        dot=h('i',{class:'dot',style:'--k:'+KIND[e.kind==='audio'?'audio':'video']});
       }
+      dot=libThumb(e);
       R.lib.append(h('div',{class:'row'+(S.selId===e.key?' sel':''),dataset:{key:e.key}},
         h('button',{class:'row-main',onclick:()=>select(e.key)},dot,
           h('span',{class:'t'},e.name,sub?h('span',{class:'sub',text:sub}):null)),
         h('div',{class:'row-acts row-acts--on'},
-          e.s?h('button',{class:'ic',title:'Modifica','aria-label':'Modifica '+e.name,text:'✎',onclick:()=>openEditor(e.s)}):null,
+          e.s?h('button',{class:'ic',title:'Modifica','aria-label':'Modifica '+e.name,text:'✎',onclick:()=>openEditor(e.s)}):
+            h('button',{class:'ic',title:'Rinomina','aria-label':'Rinomina '+e.name,text:'✎',onclick:()=>openRename(e.name,e.kind,v=>{ const it=itemById(e.key); if(it) renameMedia(it,v); })}),
           e.missing?null:h('button',{class:'ic',title:'Aggiungi alla scaletta','aria-label':'Aggiungi '+e.name+' alla scaletta',text:'+',onclick:()=>addEntry(e)}))));
     });
   }
@@ -2321,6 +2409,7 @@ function mountRegia(root){
     const prev=t==='video'?h('video',{class:'media-prev',src:m.url,muted:true,playsInline:true,preload:'metadata'})
       :t==='image'?h('img',{class:'media-prev',src:m.url,alt:''})
       :t==='youtube'?h('img',{class:'media-prev',src:'https://i.ytimg.com/vi/'+encodeURIComponent(it.ytId)+'/hqdefault.jpg',alt:''})
+      :m.thumb?h('img',{class:'media-prev media-prev--cover',src:m.thumb,alt:''})
       :h('div',{class:'media-prev media-prev--au','aria-hidden':'true',text:'♪'});
     const note={
       video:'Il video va in onda a tutto schermo con il suo audio, prende il posto del testo e ferma l’audio in riproduzione. Alla fine torna lo sfondo.',

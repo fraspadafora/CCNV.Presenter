@@ -7,8 +7,9 @@ const os = require('os');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const pco = require('./pco');
+const cover = require('./cover');
 
-const VERSION = '0.7.1';
+const VERSION = '0.7.2';
 const KV_KEYS = ['lib', 'pl', 'theme', 'bibs', 'bibCur', 'bgs', 'ui', 'cats', 'mcat', 'yt', 'logo'];
 const KINDS = {
   video: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi'],
@@ -29,7 +30,7 @@ function isLocalAddr(a) { return a === '127.0.0.1' || a === '::1' || a === '::ff
 
 function start(opts) {
   const dataDir = opts.dataDir, webDir = opts.webDir || path.join(__dirname, 'web');
-  const dirs = { kv: path.join(dataDir, 'archivio'), bibbie: path.join(dataDir, 'bibbie'), media: path.join(dataDir, 'media'), fonts: path.join(dataDir, 'font') };
+  const dirs = { kv: path.join(dataDir, 'archivio'), bibbie: path.join(dataDir, 'bibbie'), media: path.join(dataDir, 'media'), fonts: path.join(dataDir, 'font'), anteprime: path.join(dataDir, 'anteprime') };
   Object.keys(dirs).forEach(k => fs.mkdirSync(dirs[k], { recursive: true }));
   const logFile = path.join(dataDir, 'registro.txt');
   function log() {
@@ -48,7 +49,29 @@ function start(opts) {
   const saveSettings = () => writeJson(path.join(dataDir, 'impostazioni.json'), settings);
   let lastOut = null, lastOutAt = 0;
 
-  function mediaView(m) { return { id: m.id, name: m.name, kind: m.kind, url: '/media/' + m.id + '/' + encodeURIComponent(m.name + '.' + ext(m.path)), missing: !fs.existsSync(m.path) }; }
+  function mediaView(m) {
+    return { id: m.id, name: m.name, kind: m.kind, url: '/media/' + m.id + '/' + encodeURIComponent(m.name + '.' + ext(m.path)), missing: !fs.existsSync(m.path),
+      thumb: m.thumb ? '/anteprima/' + m.id + '?v=' + (m.thumbV || 0) : null };
+  }
+  /* anteprime della libreria: immagini e video le crea la pagina, gli audio usano la copertina incorporata */
+  function dropThumb(m) {
+    if (m.thumb) { try { fs.unlinkSync(path.join(dirs.anteprime, path.basename(m.thumb))); } catch (e) {} }
+    delete m.thumb; delete m.thumbV; delete m.coverTried;
+  }
+  function setThumb(m, buf, e) {
+    dropThumb(m);
+    const name = m.id + '.' + e;
+    fs.writeFileSync(path.join(dirs.anteprime, name), buf);
+    m.thumb = name; m.thumbV = Date.now();
+  }
+  function audioCover(m) {
+    if (m.kind !== 'audio' || m.thumb || m.coverTried) return false;
+    m.coverTried = true;
+    const c = cover.extract(m.path);
+    if (c) { try { setThumb(m, c.data, c.ext); m.coverTried = true; } catch (e) { log('copertina', m.name, e); } }
+    return true;
+  }
+  if (media.map(audioCover).some(Boolean)) saveMedia();
   function fontsList() {
     let files = []; try { files = fs.readdirSync(dirs.fonts); } catch (e) {}
     return files.filter(f => ['ttf', 'otf', 'woff', 'woff2'].indexOf(ext(f)) >= 0).map(f => ({ name: path.basename(f, path.extname(f)), file: f }));
@@ -122,7 +145,8 @@ function start(opts) {
     if (same) return mediaView(same);                       // lo stesso file aggiunto due volte resta una voce sola
     const m = { id: replaceId || uid(), name: (name || path.basename(file)).replace(/\.[^.]+$/, ''), kind: kind, path: file };
     const i = media.findIndex(x => x.id === m.id);
-    if (i >= 0) media[i] = m; else media.push(m);
+    if (i >= 0) { dropThumb(media[i]); media[i] = m; } else media.push(m);
+    audioCover(m);
     saveMedia();
     return mediaView(m);
   }
@@ -180,6 +204,14 @@ function start(opts) {
       e.name = name; saveMedia();
       return send(res, 200, mediaView(e));
     }
+    if ((m = /^\/api\/media\/(\w+)\/anteprima$/.exec(p)) && method === 'POST') {
+      const e = media.find(x => x.id === m[1]);
+      const buf = await readBody(req, 4 << 20), t = cover.sniff(buf);
+      if (!e) return fail(res, 404, 'file non trovato');
+      if (!t) return fail(res, 415, 'non è un\'immagine');
+      setThumb(e, buf, t); saveMedia();
+      return send(res, 200, mediaView(e));
+    }
     if (p === '/api/logo' && method === 'POST') {
       const e = ext(path.basename(q.get('name') || ''));
       if (KINDS.image.indexOf(e) < 0) { req.resume(); return fail(res, 415, 'non è un\'immagine'); }
@@ -193,7 +225,7 @@ function start(opts) {
     if ((m = /^\/api\/media\/(\w+)$/.exec(p)) && method === 'DELETE') {
       const i = media.findIndex(x => x.id === m[1]);
       if (i >= 0) {
-        const gone = media.splice(i, 1)[0]; saveMedia();
+        const gone = media.splice(i, 1)[0]; dropThumb(gone); saveMedia();
         if (path.dirname(gone.path) === dirs.media) { try { fs.unlinkSync(gone.path); } catch (e) {} }
       }
       return send(res, 200, { ok: true });
@@ -251,6 +283,10 @@ function start(opts) {
     if ((m = /^\/media\/(\w+)(?:\/.*)?$/.exec(p))) {
       const e = media.find(x => x.id === m[1]);
       return e ? serveFile(req, res, e.path) : fail(res, 404, 'file non trovato');
+    }
+    if ((m = /^\/anteprima\/(\w+)$/.exec(p))) {
+      const e = media.find(x => x.id === m[1]);
+      return e && e.thumb ? serveFile(req, res, path.join(dirs.anteprime, path.basename(e.thumb))) : fail(res, 404, 'nessuna anteprima');
     }
     if ((m = /^\/font-utente\/([^/\\]+)$/.exec(p))) return serveFile(req, res, path.join(dirs.fonts, path.basename(m[1])));
     if ((m = /^\/logo\/(logo\.[a-z0-9]+)$/i.exec(p))) return serveFile(req, res, path.join(dataDir, m[1]));
