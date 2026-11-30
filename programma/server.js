@@ -9,7 +9,7 @@ const { WebSocketServer } = require('ws');
 const pco = require('./pco');
 const cover = require('./cover');
 
-const VERSION = '0.7.2';
+const VERSION = '0.7.3';
 const KV_KEYS = ['lib', 'pl', 'theme', 'bibs', 'bibCur', 'bgs', 'ui', 'cats', 'mcat', 'yt', 'logo'];
 const KINDS = {
   video: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi'],

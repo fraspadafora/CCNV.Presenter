@@ -231,6 +231,7 @@ input[type=range]{accent-color:var(--cue);min-width:90px}
 
 .tile-w{position:relative}
 .tile-w .tile{width:100%}
+.bg-th--v::after{content:'▶';position:absolute;right:5px;bottom:4px;font-size:10px;line-height:1;padding:3px 4px;border-radius:3px;background:rgba(0,0,0,.65);color:#fff}
 .tile-x{position:absolute;top:5px;right:5px;background:rgba(18,21,26,.82);color:var(--text)}
 .url{font-family:var(--mono);user-select:all;word-break:break-all}
 .det{border:1px solid var(--line);border-radius:8px;padding:8px 12px}
@@ -408,7 +409,7 @@ const Thumbs=(function(){
     if(busy||!q.length) return;
     busy=true; const m=q.shift();
     grab(m).then(b=>b?api('POST','/api/media/'+m.id+'/anteprima',b,true):null)
-      .then(v=>{ if(v&&v.thumb){ m.thumb=v.thumb; UI.library(); } },()=>{})
+      .then(v=>{ if(v&&v.thumb){ m.thumb=v.thumb; UI.library(); document.querySelectorAll('.bg-th[data-mid="'+m.id+'"]').forEach(n=>{ n.style.backgroundImage='url("'+v.thumb+'")'; }); } },()=>{})
       .then(()=>{ busy=false; setTimeout(next,60); });
   }
   function shot(src,w,h,done){
@@ -891,6 +892,15 @@ function applyTheme(el,th){
 }
 function bgNode(b,thumb){
   let n;
+  if(thumb&&(b.kind==='video'||b.kind==='image')){
+    /* nelle tessere niente video: un'immagine fissa piccola, che non pesa sul computer */
+    const m=S.videos[b.id]||S.images[b.id];
+    n=h('span',{class:'bg-th'+(b.kind==='video'?' bg-th--v':''),dataset:{mid:b.id}});
+    const src=(m&&m.thumb)||(b.kind==='image'?b.url:'');
+    if(src) n.style.backgroundImage='url("'+src+'")';
+    if(m&&!m.thumb) Thumbs.want(m);
+    return n;
+  }
   if(b.kind==='video'){
     n=h('video',{src:b.url,muted:true,loop:true,playsInline:true,preload:'metadata'});
     n.muted=true;
@@ -898,7 +908,7 @@ function bgNode(b,thumb){
   }else{
     n=h('span');
     if(b.kind==='image') n.style.backgroundImage='url("'+b.url+'")';
-    else{ n.style.background=b.css; if(b.anim) n.classList.add('anim-drift'); }
+    else{ n.style.background=b.css; if(b.anim&&!thumb) n.classList.add('anim-drift'); }
   }
   return n;
 }
