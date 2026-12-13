@@ -3087,25 +3087,42 @@ function mountRegia(root){
     });
   }
   function inSet(c){ return In.el.inSet(c).then(v=>{ if(v){ In.v=v; renderIn(); } }); }
-  function inPanel(){ In.box=h('div',{class:'in-box'}); renderIn(); if(In.el&&In.devs===null) In.el.inList().then(r=>{ In.devs=((r&&r.devices)||[]).filter(d=>d.in>0); renderIn(); },()=>{ In.devs=[]; }); return In.box; }
+  function inLoad(){
+    In.devs=null; renderIn();
+    return In.el.inList().then(r=>{
+      In.devs=((r&&r.devices)||[]).filter(d=>d.in>0).map(d=>({api:'asio',name:d.name,in:d.in,parts:[]})).concat(((r&&r.inputs)||[]).map(d=>({api:'wasapi',name:d.name,in:d.in,parts:d.parts||[]})));
+      const c=In.v&&In.v.cfg, dvs=In.devs.find(d=>/Dante Virtual Soundcard/i.test(d.name));
+      if(c&&!c.name&&dvs) inSet({api:dvs.api,name:dvs.name,parts:dvs.parts});      // proposta: la scheda Dante trovata, da accendere a mano
+      else renderIn();
+    },()=>{ In.devs=[]; renderIn(); });
+  }
+  function inPanel(){ In.box=h('div',{class:'in-box'}); renderIn(); if(In.el&&In.devs===null) inLoad(); return In.box; }
   function renderIn(){
     const box=In.box; if(!box||!box.isConnected) return;
     if(box.contains(document.activeElement)&&document.activeElement.matches('input[type=text]')){ renderInStatus(); return; }   // non disturbare chi sta scrivendo un nome
     box.replaceChildren(h('h3',{class:'out-h',text:'Ingresso da Dante'}));
     const v=In.v;
-    if(!In.el||!v||!v.available){ box.append(h('p',{class:'note',text:'L’ingresso da Dante funziona con il programma installato su Windows, con Dante Virtual Soundcard in modalità ASIO.'})); return; }
+    if(!In.el||!v||!v.available){ box.append(h('p',{class:'note',text:'L’ingresso da Dante funziona con il programma installato su Windows, con Dante Virtual Soundcard in modalità ASIO o WDM.'})); return; }
     const c=v.cfg, st=v.state, rec=v.rec||{};
     const devs=In.devs||[];
-    const sel=h('select',{id:'in-dev','aria-label':'Scheda ASIO da cui ascoltare',onchange:e=>inSet({name:e.target.value,on:!!e.target.value&&c.on})});
-    sel.append(h('option',{value:'',text:In.devs===null?'Cerco le schede…':'Scegli la scheda'}));
-    devs.forEach(d=>sel.append(h('option',{value:d.name,text:d.name+' · '+d.in+' canali in ingresso'})));
-    if(c.name&&!devs.some(d=>d.name===c.name)) sel.append(h('option',{value:c.name,text:c.name+(In.devs===null?'':' (non trovata ora)')}));
-    sel.value=c.name;
+    const sel=h('select',{id:'in-dev','aria-label':'Scheda da cui ascoltare',onchange:e=>{
+      const d=devs.find(x=>x.api+':'+x.name===e.target.value);
+      inSet(d?{api:d.api,name:d.name,parts:d.parts,on:c.on}:{name:'',on:false});
+    }});
+    sel.append(h('option',{value:'',text:In.devs===null?'Cerco le schede…':devs.length?'Scegli la scheda':'Nessuna scheda con ingressi trovata'}));
+    const grp=(label,list)=>{ if(!list.length) return; const g=h('optgroup',{label:label}); list.forEach(d=>g.append(h('option',{value:d.api+':'+d.name,text:d.name+' · '+d.in+' canali'}))); sel.append(g); };
+    grp('ASIO',devs.filter(d=>d.api==='asio'));
+    grp('Windows (WDM)',devs.filter(d=>d.api==='wasapi'));
+    if(c.name&&!devs.some(d=>d.api===c.api&&d.name===c.name)) sel.append(h('option',{value:c.api+':'+c.name,text:c.name+(In.devs===null?'':' (non trovata ora)')}));
+    sel.value=c.name?c.api+':'+c.name:'';
     const onBtn=h('button',{class:'btn btn--sm',type:'button',id:'in-on','aria-pressed':String(c.on),disabled:!c.name||rec.on,text:c.on?'Ascolto attivo':'Ascolta i canali',
       title:'Cambiare l’ingresso riapre la scheda ASIO: l’audio in uscita si ferma per un attimo',onclick:()=>inSet({on:!c.on})});
     const first=h('input',{type:'number',id:'in-first',min:1,max:64,value:c.first+1,class:'num','aria-label':'Primo canale',disabled:rec.on,onchange:e=>inSet({first:(+e.target.value||1)-1})});
     const n=h('input',{type:'number',id:'in-n',min:1,max:32,value:c.n,class:'num','aria-label':'Quanti canali',disabled:rec.on,onchange:e=>inSet({n:+e.target.value||8})});
-    box.append(h('div',{class:'bar'},h('label',{class:'lab',for:'in-dev',text:'Scheda'}),sel,h('label',{class:'lab',for:'in-first',text:'dal canale'}),first,h('label',{class:'lab',for:'in-n',text:'quanti'}),n,onBtn));
+    box.append(h('div',{class:'bar'},h('label',{class:'lab',for:'in-dev',text:'Scheda'}),sel,
+      h('button',{class:'btn btn--sm',type:'button',title:'Cerca di nuovo le schede',text:'⟳',disabled:In.devs===null,onclick:inLoad}),
+      h('label',{class:'lab',for:'in-first',text:'dal canale'}),first,h('label',{class:'lab',for:'in-n',text:'quanti'}),n,onBtn));
+    if(c.api==='asio'&&c.name) box.append(h('p',{class:'note',text:'Con una scheda ASIO l’uscita e l’ingresso devono essere sulla stessa scheda: quando accendi o cambi l’ingresso, l’audio in uscita si ferma per un attimo.'}));
     In.status=h('p',{role:'status',class:'note'}); box.append(In.status);
     const N=st.open?st.inN:c.n;
     const grid=h('div',{class:'in-grid'}); In.bars=[];
@@ -3137,7 +3154,7 @@ function mountRegia(root){
     const v=In.v; if(!v||!In.status||!In.status.isConnected) return;
     const st=v.state, c=v.cfg, rec=v.rec||{};
     In.status.className=st.err?'err':'note';
-    In.status.textContent=st.err?st.err:!c.on?'L’ascolto è spento.':st.open?('In ascolto: canali '+(c.first+1)+'–'+(c.first+st.inN)+', '+st.rate+' Hz'+(st.inMax?' (la scheda ne ha '+st.inMax+')':'')+'.'):'Apro la scheda…';
+    In.status.textContent=st.err?st.err:!c.name?'Scegli la scheda da cui ascoltare.':!c.on?'L’ascolto è spento: premi «Ascolta i canali».':st.open?('In ascolto ('+(c.api==='wasapi'?'Windows':'ASIO')+'): canali '+(c.first+1)+'–'+(c.first+st.inN)+', '+st.rate+' Hz'+(st.inMax?' (la scheda ne ha '+st.inMax+')':'')+'.'):'Apro la scheda…';
     if(In.recInfo&&In.recInfo.isConnected){
       In.recInfo.textContent=rec.on?('Registro da '+fmtHMS(rec.seconds)+' · '+Math.round((rec.bytes||0)/1048576)+' MB'+(rec.free?' · liberi '+(rec.free/1073741824).toFixed(1).replace('.',',')+' GB':'')):
         rec.err?rec.err:rec.last?'Ultima registrazione salvata.':'';

@@ -111,46 +111,48 @@ class Wav {                               // WAV mono 16 bit che resta leggibile
 const inp = { n: 0, peak: null, sq: null, cnt: 0, clip: null, lastPost: 0 };
 let rec = null;   // { dir, chans:[{i, wav, down, buf:Int16Array, k}], t0, frames, rate, err, lastPatch, lastDisk }
 
-function onInput(data) {
-  if (!dev || !dev.inN) return;
-  const N = dev.inN;
+function onInput(data) { if (dev && dev.inN) onInputPart(data, 0, dev.inN, dev.inN); }
+/* informazioni sull'ingresso attivo: ASIO (insieme all'uscita) oppure Windows (WASAPI) */
+function inInfo() { if (cap) return { inN: cap.inN, rate: cap.rate }; if (dev && dev.inN) return { inN: dev.inN, rate: dev.rate }; return null; }
+function onInputPart(data, base, nch, N) {
   let f;
   if (data instanceof Float32Array) f = data;
   else if (data.byteOffset % 4 === 0) f = new Float32Array(data.buffer, data.byteOffset, data.byteLength >> 2);
   else { f = new Float32Array(data.byteLength >> 2); new Uint8Array(f.buffer).set(new Uint8Array(data.buffer, data.byteOffset, f.byteLength)); }
-  const frames = (f.length / N) | 0;
-  if (!inp.peak || inp.peak.length !== N) { inp.peak = new Float32Array(N); inp.sq = new Float64Array(N); inp.clip = new Uint8Array(N); inp.cnt = 0; }
+  const frames = (f.length / nch) | 0;
+  if (!inp.peak || inp.peak.length !== N) { inp.peak = new Float32Array(N); inp.sq = new Float64Array(N); inp.clip = new Uint8Array(N); inp.n = new Float64Array(N); }
   for (let i = 0; i < frames; i++) {
-    const o = i * N;
-    for (let c = 0; c < N; c++) {
-      const v = f[o + c], a = v < 0 ? -v : v;
-      if (a > inp.peak[c]) inp.peak[c] = a;
-      inp.sq[c] += v * v;
-      if (a >= 0.999) inp.clip[c] = 1;
+    const o = i * nch;
+    for (let c = 0; c < nch; c++) {
+      const v = f[o + c], a = v < 0 ? -v : v, k = base + c;
+      if (a > inp.peak[k]) inp.peak[k] = a;
+      inp.sq[k] += v * v;
+      if (a >= 0.999) inp.clip[k] = 1;
     }
   }
-  inp.cnt += frames;
-  if (rec) recPush(f, frames, N);
+  for (let c = 0; c < nch; c++) inp.n[base + c] += frames;
+  if (rec) recPush(f, frames, nch, base);
   const now = Date.now();
-  if (now - inp.lastPost >= 100 && inp.cnt) {
-    const peak = Array.from(inp.peak, x => +x.toFixed(4)), rms = Array.from(inp.sq, x => +Math.sqrt(x / inp.cnt).toFixed(4)), clip = Array.from(inp.clip);
+  if (now - inp.lastPost >= 100) {
+    const peak = Array.from(inp.peak, x => +x.toFixed(4)), rms = Array.from(inp.sq, (x, k) => +Math.sqrt(inp.n[k] ? x / inp.n[k] : 0).toFixed(4)), clip = Array.from(inp.clip);
     post({ t: 'inlev', peak: peak, rms: rms, clip: clip });
-    inp.peak.fill(0); inp.sq.fill(0); inp.clip.fill(0); inp.cnt = 0; inp.lastPost = now;
+    inp.peak.fill(0); inp.sq.fill(0); inp.clip.fill(0); inp.n.fill(0); inp.lastPost = now;
   }
 }
 
-function recPush(f, frames, N) {
+function recPush(f, frames, nch, base) {
   for (const ch of rec.chans) {
-    if (ch.i >= N) continue;
+    const c = ch.i - base;
+    if (c < 0 || c >= nch) continue;
     for (let i = 0; i < frames; i++) {
-      const y = ch.down.add(f[i * N + ch.i]);
+      const y = ch.down.add(f[i * nch + c]);
       if (y === null) continue;
       const v = Math.max(-1, Math.min(1, y));
       ch.buf[ch.k++] = v < 0 ? v * 32768 : v * 32767;
       if (ch.k === ch.buf.length) recFlush(ch);
     }
   }
-  rec.frames += frames;
+  if (base === 0) rec.frames += frames;
   const now = Date.now();
   if (now - rec.lastPatch > 10000) { rec.lastPatch = now; rec.chans.forEach(ch => { recFlush(ch); try { ch.wav.patch(); } catch (e) {} }); recDisk(); }
 }
@@ -170,18 +172,19 @@ function recDisk() {
 function recFail(msg) { if (!rec) return; rec.err = msg; recStop(); post({ t: 'log', msg: 'registrazione fermata: ' + msg }); }
 function recStart(m) {
   if (rec) recStop();
-  if (!dev || !dev.inN) return { ok: false, err: 'L’ingresso ASIO non è attivo.' };
+  const I = inInfo();
+  if (!I) return { ok: false, err: 'L’ingresso non è attivo.' };
   try { fs.mkdirSync(m.dir, { recursive: true }); } catch (e) { return { ok: false, err: 'Non riesco a creare la cartella delle registrazioni.' }; }
   const chans = [];
   try {
     for (const c of m.chans || []) {
-      if (c.i < 0 || c.i >= dev.inN) continue;
+      if (c.i < 0 || c.i >= I.inN) continue;
       const name = String(c.i + 1).padStart(2, '0') + ' - ' + String(c.label || ('Canale ' + (c.i + 1))).replace(/[\\/:*?"<>|]+/g, '_').slice(0, 40) + '.wav';
-      chans.push({ i: c.i, file: name, wav: new Wav(path.join(m.dir, name)), down: new Down(dev.rate), buf: new Int16Array(OUT_RATE), k: 0 });
+      chans.push({ i: c.i, file: name, wav: new Wav(path.join(m.dir, name)), down: new Down(I.rate), buf: new Int16Array(OUT_RATE), k: 0 });
     }
   } catch (e) { chans.forEach(c => c.wav.close()); return { ok: false, err: 'Non riesco a creare i file della registrazione.' }; }
   if (!chans.length) return { ok: false, err: 'Scegli almeno un canale da registrare.' };
-  rec = { dir: m.dir, chans: chans, t0: Date.now(), frames: 0, rate: dev.rate, err: '', lastPatch: Date.now(), free: 0 };
+  rec = { dir: m.dir, chans: chans, t0: Date.now(), frames: 0, rate: I.rate, err: '', lastPatch: Date.now(), free: 0 };
   recDisk();
   return { ok: true, dir: m.dir, files: chans.map(c => c.file) };
 }
@@ -224,6 +227,7 @@ function openReal() {
   try { rt = new L.RtAudio(API); } catch (e) { return { ok: false, err: msgFor(e), raw: String(e && e.message || e) }; }
   let list;
   try { list = rt.getDevices(); } catch (e) { return { ok: false, err: msgFor(e), raw: String(e && e.message || e) }; }
+  cache = list.filter(x => x.outputChannels > 0 || x.inputChannels > 0).map(x => ({ name: x.name, out: x.outputChannels, in: x.inputChannels, rate: x.preferredSampleRate }));
   const info = list.find(x => x.name === name);
   if (!info) return { ok: false, err: 'Non trovo “' + name + '” fra i dispositivi ASIO. Controlla che Dante Virtual Soundcard sia avviata in modalità ASIO.' };
   if (o && o.first + 2 > info.outputChannels) return { ok: false, err: '“' + name + '” ha solo ' + info.outputChannels + ' canali in uscita: scegli un’altra coppia.' };
@@ -311,6 +315,89 @@ function dumpFake(file) {
   return { ok: true, file: file, seconds: total / rate, deviceUnderruns: dev.under };
 }
 
+/* ---------- ingresso da Windows (WASAPI), per Dante Virtual Soundcard in modalità WDM ---------- */
+let cap = null;                         // { parts:[{rt, name, base, nch, timer}], rate, inN, fake }
+const DVS_RX = /DVS Receive\s+(\d+)\s*-\s*(\d+)/i;
+function wasapiInputs() {
+  let devs;
+  if (workerData.fake) devs = [1, 3, 5, 7, 9, 11, 13, 15].map(a => ({ name: 'DVS Receive  ' + a + '-' + (a + 1) + ' (Dante Virtual Soundcard)', in: 2, rate: 48000 }))
+    .concat([{ name: 'Microfono (Realtek Audio)', in: 2, rate: 48000 }]);
+  else {
+    const L = lib(); if (!L) return [];
+    try { devs = new L.RtAudio(APIS.WINDOWS_WASAPI).getDevices().filter(x => x.inputChannels > 0).map(x => ({ name: x.name, in: x.inputChannels, rate: x.preferredSampleRate })); }
+    catch (e) { post({ t: 'log', msg: 'elenco dei dispositivi di Windows non riuscito: ' + ((e && e.message) || e) }); return []; }
+  }
+  const out = [], dvs = devs.map(d => ({ d: d, m: DVS_RX.exec(d.name) })).filter(x => x.m).sort((a, b) => +a.m[1] - +b.m[1]);
+  if (dvs.length) out.push({ api: 'wasapi', name: 'Dante Virtual Soundcard (Windows)', in: dvs.length * 2, rate: dvs[0].d.rate, parts: dvs.map(x => x.d.name) });
+  devs.filter(d => !DVS_RX.test(d.name)).forEach(d => out.push({ api: 'wasapi', name: d.name, in: d.in, rate: d.rate, parts: [d.name] }));
+  return out;
+}
+function capClose() {
+  if (!cap) return;
+  const c = cap; cap = null;
+  if (rec) recStop();
+  c.parts.forEach(p => { if (p.timer) clearInterval(p.timer); if (p.rt) { try { p.rt.stop(); } catch (e) {} try { p.rt.closeStream(); } catch (e) {} } });
+}
+function capOpen(cfg) {
+  capClose();
+  const parts = (cfg.parts && cfg.parts.length ? cfg.parts : [cfg.name]).map(String);
+  // ogni parte (coppia di canali) porta i suoi canali; si prendono quelli da "first" per "n"
+  const per = parts.length > 1 ? 2 : null, want = [];
+  let ch = cfg.first, left = cfg.n;
+  while (left > 0) {
+    const pi = per ? Math.floor(ch / per) : 0, off = per ? ch % per : ch;
+    if (pi >= parts.length) break;
+    const take = per ? Math.min(per - off, left) : left;
+    want.push({ name: parts[pi], off: off, nch: take });
+    ch += take; left -= take;
+    if (!per) break;
+  }
+  if (!want.length) return { ok: false, err: 'I canali scelti non esistono su questa scheda.' };
+  const total = want.reduce((a, w) => a + w.nch, 0), c = { parts: [], rate: 48000, inN: total, fake: !!workerData.fake };
+  let base = 0;
+  if (workerData.fake) {
+    want.forEach(w => {
+      const b = base, n = w.nch, fsz = 480, buf = new Float32Array(fsz * n), part = { name: w.name, base: b, nch: n, pos: 0, t0: Date.now() };
+      part.timer = setInterval(() => {
+        const due = (Date.now() - part.t0) / 1000 * 48000;
+        while (part.pos + fsz <= due) {
+          for (let i = 0; i < fsz; i++) {
+            const tt = (part.pos + i) / 48000;
+            for (let k = 0; k < n; k++) { const cc = b + k, on = Math.floor(tt / (1 + cc * 0.5)) % 2 === 0; buf[i * n + k] = on ? (0.05 + 0.1 * cc) * Math.sin(2 * Math.PI * 220 * (cc + 1) * tt) : 0; }
+          }
+          part.pos += fsz; onInputPart(buf, b, n, total);
+        }
+      }, 5);
+      c.parts.push(part); base += n;
+    });
+    cap = c;
+    return { ok: true, rate: 48000, inN: total, inMax: parts.length * (per || 2) };
+  }
+  const L = lib();
+  if (!L) return { ok: false, err: 'Il componente audio non si carica su questo computer.', raw: nativeErr };
+  try {
+    for (const w of want) {
+      const rt = new L.RtAudio(APIS.WINDOWS_WASAPI);
+      const info = rt.getDevices().find(x => x.name === w.name && x.inputChannels > 0);
+      if (!info) throw new Error('Non trovo “' + w.name + '” fra i dispositivi di Windows. Controlla che Dante Virtual Soundcard sia avviata.');
+      const rate = info.preferredSampleRate || 48000, b = base, n = w.nch;
+      if (c.parts.length && rate !== c.rate) throw new Error('Le coppie di canali hanno frequenze diverse (' + c.rate + ' e ' + rate + ' Hz).');
+      c.rate = rate;
+      rt.openStream(null, { deviceId: info.id, nChannels: n, firstChannel: w.off }, F32, rate, Math.round(rate / 100), 'Proietta ingresso',
+        data => onInputPart(data, b, n, total), null, 0, onErr);
+      rt.start();
+      c.parts.push({ rt: rt, name: w.name, base: b, nch: n });
+      base += n;
+    }
+  } catch (e) {
+    c.parts.forEach(p => { try { p.rt.stop(); } catch (_) {} try { p.rt.closeStream(); } catch (_) {} });
+    const raw = String((e && e.message) || e);
+    return { ok: false, err: /Non trovo|frequenze/.test(raw) ? raw : 'Windows non apre l’ingresso: ' + raw, raw: raw };
+  }
+  cap = c;
+  return { ok: true, rate: c.rate, inN: total, inMax: parts.length * (per || (want[0] && want[0].nch) || 2) };
+}
+
 function closeDev() {
   if (!dev) return;
   const d = dev; dev = null;
@@ -330,16 +417,17 @@ function reconcile() {
   if (r.ok) have = JSON.parse(JSON.stringify(want));
   return r;
 }
-function list() {
-  if (workerData.fake) return { ok: true, devices: [{ name: 'Dante Virtual Soundcard (prova)', out: 8, in: 16, rate: 48000 }, { name: 'Scheda stereo (prova)', out: 2, in: 2, rate: 48000 }] };
-  if (dev) return { ok: true, devices: cache, cached: true };
+function list(m) {
+  const extra = m && m.inputs ? { inputs: wasapiInputs() } : {};
+  if (workerData.fake) return Object.assign({ ok: true, devices: workerData.fakeNoAsio ? [] : [{ name: 'Dante Virtual Soundcard (prova)', out: 8, in: 16, rate: 48000 }, { name: 'Scheda stereo (prova)', out: 2, in: 2, rate: 48000 }] }, extra);
+  if (dev) return Object.assign({ ok: true, devices: cache, cached: true }, extra);
   const L = lib();
   if (!L) return { ok: false, devices: [], err: 'Il componente ASIO non si carica su questo computer.', raw: nativeErr };
   try {
     const rt = new L.RtAudio(API);
     cache = rt.getDevices().filter(x => x.outputChannels > 0 || x.inputChannels > 0).map(x => ({ name: x.name, out: x.outputChannels, in: x.inputChannels, rate: x.preferredSampleRate }));
-    return { ok: true, devices: cache };
-  } catch (e) { return { ok: false, devices: [], err: msgFor(e), raw: String(e && e.message || e) }; }
+    return Object.assign({ ok: true, devices: cache }, extra);
+  } catch (e) { return Object.assign({ ok: false, devices: [], err: msgFor(e), raw: String(e && e.message || e) }, extra); }
 }
 
 parentPort.on('message', m => {
@@ -351,7 +439,7 @@ parentPort.on('message', m => {
   }
   if (m.t === 'end') { sources.delete(m.id); return; }
   let r;
-  if (m.t === 'list') r = list();
+  if (m.t === 'list') r = list(m);
   else if (m.t === 'open') {
     want.out = { name: String(m.dev && m.dev.name || ''), first: Math.max(0, m.dev && m.dev.first | 0) };
     r = reconcile();
@@ -359,9 +447,17 @@ parentPort.on('message', m => {
   }
   else if (m.t === 'close') { want.out = null; r = reconcile(); r = { ok: true }; }
   else if (m.t === 'input') {
-    want.inp = m.cfg && m.cfg.name ? { name: String(m.cfg.name), first: Math.max(0, m.cfg.first | 0), n: Math.max(1, Math.min(32, m.cfg.n | 0 || 8)) } : null;
-    r = reconcile();
-    if (r.ok && dev) r = Object.assign({}, r, { rate: dev.rate, inN: dev.inN, inMax: dev.inMax, out: dev.out });
+    const c = m.cfg && m.cfg.name ? { api: m.cfg.api === 'wasapi' ? 'wasapi' : 'asio', name: String(m.cfg.name), parts: Array.isArray(m.cfg.parts) ? m.cfg.parts.map(String) : [],
+      first: Math.max(0, m.cfg.first | 0), n: Math.max(1, Math.min(32, m.cfg.n | 0 || 8)) } : null;
+    if (c && c.api === 'wasapi') {
+      if (want.inp) { want.inp = null; reconcile(); }        // l'ingresso ASIO, se c'era, si chiude
+      r = capOpen(c);
+    } else {
+      capClose();
+      want.inp = c ? { name: c.name, first: c.first, n: c.n } : null;
+      r = reconcile();
+      if (r.ok && dev) r = Object.assign({}, r, { rate: dev.rate, inN: dev.inN, inMax: dev.inMax, out: dev.out });
+    }
   }
   else if (m.t === 'rec') r = m.on ? recStart(m) : recStop();
   else if (m.t === 'dump') r = dumpFake(m.file || workerData.wav);
@@ -372,7 +468,7 @@ parentPort.on('message', m => {
 /* controlli periodici: statistiche, blocco del driver, stato della registrazione */
 setInterval(() => {
   if (rec) post({ t: 'recst', rec: recState() });
-  if (!dev) return;
+  if (!dev) { if (cap) post({ t: 'stats', inN: cap.inN, out: false, sources: [], queue: 0 }); return; }
   if (dev.out && Date.now() - lastCb > 1000 && queueLen() > 0) {
     if (!stallSaid) { stallSaid = true; post({ t: 'log', msg: 'la scheda non chiede audio da più di un secondo' }); }
     if (!dev.fake) { try { dev.rt.clearOutputQueue(); } catch (e) {} }

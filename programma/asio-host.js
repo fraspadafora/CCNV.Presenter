@@ -12,6 +12,7 @@ function engine() {
       dir: process.env.PROIETTA_ASIO_DIR || '',
       api: process.env.PROIETTA_ASIO_API || 'WINDOWS_ASIO',
       fake: !!process.env.PROIETTA_ASIO_FAKE,
+      fakeNoAsio: !!process.env.PROIETTA_ASIO_FAKE_NOASIO,
       speed: +process.env.PROIETTA_ASIO_FAKE_SPEED || 1,
       wav: process.env.PROIETTA_ASIO_FAKE_WAV || ''
     }

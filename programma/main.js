@@ -271,12 +271,13 @@ function start(cfg) {
   const IN_LABELS = ['Voce 1', 'Voce 2', 'Voce 3', 'Voce 4', 'Pastore 1', 'Pastore 2', 'Streaming Sx', 'Streaming Dx'];
   const IN_ROLES = ['voce', 'voce', 'voce', 'voce', 'pastore', 'pastore', 'mix', 'mix'];
   function inDefaults() {
-    return { on: false, name: '', first: 0, n: 8,
+    return { on: false, api: 'asio', name: '', parts: [], first: 0, n: 8,
       ch: Array.from({ length: 32 }, (_, i) => ({ label: IN_LABELS[i] || 'Canale ' + (i + 1), role: IN_ROLES[i] || 'altro', rec: i < 8 })) };
   }
   function inClean(c) {
     const d = inDefaults(), o = Object.assign({}, d, c || {});
-    o.on = !!o.on; o.name = String(o.name || ''); o.first = Math.max(0, Math.min(63, o.first | 0)); o.n = Math.max(1, Math.min(32, o.n | 0 || 8));
+    o.on = !!o.on; o.name = String(o.name || ''); o.api = o.api === 'wasapi' ? 'wasapi' : 'asio';
+    o.parts = Array.isArray(o.parts) ? o.parts.map(String).slice(0, 32) : []; o.first = Math.max(0, Math.min(63, o.first | 0)); o.n = Math.max(1, Math.min(32, o.n | 0 || 8));
     o.ch = d.ch.map((x, i) => {
       const y = (c && Array.isArray(c.ch) && c.ch[i]) || {};
       return { label: String(y.label != null ? y.label : x.label).slice(0, 40), role: ['voce', 'pastore', 'mix', 'altro'].indexOf(y.role) >= 0 ? y.role : x.role, rec: y.rec != null ? !!y.rec : x.rec };
@@ -290,10 +291,10 @@ function start(cfg) {
   function inBroadcast() { if (regia && !regia.isDestroyed()) regia.webContents.send('in:state', inView()); }
   async function inApply() {
     const c = inp.cfg;
-    const r = await asioCall({ t: 'input', cfg: c.on && c.name ? { name: c.name, first: c.first, n: c.n } : null }, 20000);
+    const r = await asioCall({ t: 'input', cfg: c.on && c.name ? { api: c.api, name: c.name, parts: c.parts, first: c.first, n: c.n } : null }, 20000);
     if (!(c.on && c.name)) Object.assign(inp.state, { open: false, rate: 0, inN: 0, err: '' });
-    else if (r.ok) { Object.assign(inp.state, { open: true, rate: r.rate || 0, inN: r.inN || 0, inMax: r.inMax || 0, err: '' }); if (!r.same) alog('ingresso ASIO aperto:', c.name, 'canali', c.first + 1, '-', c.first + (r.inN || 0), r.rate, 'Hz'); }
-    else { Object.assign(inp.state, { open: false, err: r.err || 'L’ingresso ASIO non si apre.' }); alog('ingresso ASIO non si apre:', c.name, r.err || '', r.raw || ''); }
+    else if (r.ok) { Object.assign(inp.state, { open: true, rate: r.rate || 0, inN: r.inN || 0, inMax: r.inMax || 0, err: '' }); if (!r.same) alog('ingresso aperto (' + (c.api === 'wasapi' ? 'Windows' : 'ASIO') + '):', c.name, 'canali', c.first + 1, '-', c.first + (r.inN || 0), r.rate, 'Hz'); }
+    else { Object.assign(inp.state, { open: false, err: r.err || 'L’ingresso non si apre.' }); alog('ingresso non si apre (' + c.api + '):', c.name, r.err || '', r.raw || ''); }
     if (inp.rec.on && !inp.state.open) inp.rec = { on: false };
     inBroadcast();
     return inView();
@@ -321,7 +322,7 @@ function start(cfg) {
     const chans = []; for (let i = 0; i < inp.state.inN; i++) if (inp.cfg.ch[i].rec) chans.push({ i: i, label: inp.cfg.ch[i].label });
     const r = await asioCall({ t: 'rec', on: true, dir: dir, chans: chans });
     if (!r.ok) return Object.assign({ ok: false, err: r.err }, inView());
-    const info = { inizio: new Date().toISOString(), programma: 'Proietta ' + server.VERSION, scheda: inp.cfg.name, frequenza: 16000, frequenzaScheda: inp.state.rate,
+    const info = { inizio: new Date().toISOString(), programma: 'Proietta ' + server.VERSION, scheda: inp.cfg.name, tipo: inp.cfg.api === 'wasapi' ? 'Windows (WDM)' : 'ASIO', frequenza: 16000, frequenzaScheda: inp.state.rate,
       canali: chans.map((c, k) => ({ canale: inp.cfg.first + c.i + 1, nome: c.label, ruolo: inp.cfg.ch[c.i].role, file: r.files[k] })) };
     try { fs.writeFileSync(path.join(dir, 'info.json'), JSON.stringify(info, null, 2)); } catch (e) {}
     inp.diary = { dir: dir, file: path.join(dir, 'proiezione.jsonl'), t0: Date.now(), key: null };
@@ -333,12 +334,17 @@ function start(cfg) {
   }
   inp.onOut = st => { if (inp.diary) diaryLine(st); };
   ipcMain.handle('in:state', e => (isOurs(e.sender) ? inView() : null));
-  ipcMain.handle('in:list', e => (isOurs(e.sender) && asioOk ? asioCall({ t: 'list' }, 20000) : { ok: false, devices: [] }));
+  ipcMain.handle('in:list', async e => {
+    if (!isOurs(e.sender) || !asioOk) return { ok: false, devices: [], inputs: [] };
+    const r = await asioCall({ t: 'list', inputs: true }, 20000);
+    alog('ingresso: schede trovate', 'ASIO', ((r.devices || []).filter(d => d.in > 0).map(d => d.name).join(', ') || 'nessuna') + ';', 'Windows', (r.inputs || []).map(d => d.name + ' (' + d.in + ')').join(', ') || 'nessuno', r.err ? '— ' + r.err : '');
+    return r;
+  });
   ipcMain.handle('in:set', (e, c) => {
     if (!isOurs(e.sender) || !asioOk) return inView();
     const prev = inp.cfg; inp.cfg = inClean(Object.assign({}, prev, c || {}));
     inSave();
-    const dev = ['on', 'name', 'first', 'n'].some(k => prev[k] !== inp.cfg[k]);
+    const dev = ['on', 'api', 'name', 'first', 'n'].some(k => prev[k] !== inp.cfg[k]) || JSON.stringify(prev.parts) !== JSON.stringify(inp.cfg.parts);
     if (dev) return inApply();
     inBroadcast(); return inView();
   });

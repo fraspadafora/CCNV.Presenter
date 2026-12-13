@@ -22,7 +22,7 @@ module.exports=function(t){
       await js("(()=>{const s=document.querySelector('#au-sink'); s.value='asio:Dante Virtual Soundcard (prova)|0'; s.dispatchEvent(new Event('change'));})()"); await wait(1500);
       await js("[...document.querySelectorAll('.tracks .row')].find(r=>r.textContent.includes('Lungo')).querySelector('.row-main').click()"); await wait(1500);
       // ingresso: scheda, 8 canali, ascolto
-      await js("(()=>{const s=document.querySelector('#in-dev'); s.value='Dante Virtual Soundcard (prova)'; s.dispatchEvent(new Event('change'));})()"); await wait(1200);
+      await js("(()=>{const s=document.querySelector('#in-dev'); s.value='asio:Dante Virtual Soundcard (prova)'; s.dispatchEvent(new Event('change'));})()"); await wait(1200);
       await js("document.querySelector('#in-on').click()"); await wait(2500);
       R.stato=await js("document.querySelector('.in-box [role=status]').textContent");
       R.righe=await js("document.querySelectorAll('.in-row').length");

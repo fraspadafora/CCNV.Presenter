@@ -1,7 +1,7 @@
 {
  "name": "proietta",
  "productName": "Proietta",
- "version": "0.10.0",
+ "version": "0.10.1",
  "description": "Proiezione di testi, versetti, video e audio",
  "main": "main.js",
  "private": true,
