@@ -533,7 +533,7 @@ const S={
   bgs:BGS.slice(), fonts:(BOOT.fonts||[]).slice(), selId:null, live:{itemId:null,idx:-1}, scratch:null,
   out:{text:null,next:null,title:'',textOn:false,bg:null,black:false,theme:null,msg:'',timer:{dur:30*60000,endsAt:null,remain:30*60000}},
   dockTab:'sfondi', pane:'slide',
-  bib:{status:'idle',data:null,loaded:null,q:'',per:1,norm:null,list:store.get('bibs',[]),cur:store.get('bibCur','riveduta'),mem:{},msg:''},
+  bib:{status:'idle',data:null,loaded:null,q:'',per:[1,2,3].indexOf((store.get('ui',{})||{}).bibPer)>=0?store.get('ui',{}).bibPer:3,norm:null,list:store.get('bibs',[]),cur:store.get('bibCur','riveduta'),mem:{},msg:''},
   audio:{tracks:[],cur:-1,seq:false,sinks:null}, videos:{}, images:{}, ui:store.get('ui',{}),
   cats:store.get('cats',[]), mcat:store.get('mcat',{}), yts:store.get('yt',[]), missing:(BOOT.media||[]).filter(m=>m.missing),
   logo:Object.assign({on:true,url:'',pos:'bd',size:12,margin:4,opacity:100,when:'sempre',media:false},store.get('logo',{})),
@@ -2697,7 +2697,7 @@ function mountRegia(root){
     const res=h('div',{class:'verses'});
     const per=h('div',{class:'seg',role:'group','aria-label':'Versetti per slide'});
     [1,2,3].forEach(n=>per.append(h('button',{type:'button','aria-pressed':String(b.per===n),text:String(n),onclick:()=>{
-      b.per=n; Array.prototype.forEach.call(per.children,(x,i)=>x.setAttribute('aria-pressed',String(i+1===n))); run();
+      b.per=n; S.ui.bibPer=n; saveUiSoon(); Array.prototype.forEach.call(per.children,(x,i)=>x.setAttribute('aria-pressed',String(i+1===n))); run();
     }})));
     const ver=h('select',{id:'bib-ver',onchange:e=>{ setBible(e.target.value); renderDock(); }});
     ver.append(h('option',{value:'riveduta',text:'Riveduta (Luzzi)'}));
