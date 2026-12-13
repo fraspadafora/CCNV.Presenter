@@ -19,6 +19,14 @@ contextBridge.exposeInMainWorld('proietta', {
   ndiState: () => ipcRenderer.invoke('ndi:state'),
   ndiSet: c => ipcRenderer.invoke('ndi:set', c),
   onNdi: cb => { ipcRenderer.on('ndi', (e, s) => { try { cb(s); } catch (_) {} }); },
+  /* ingresso da Dante: livelli e registrazione per le prove */
+  inState: () => ipcRenderer.invoke('in:state'),
+  inList: () => ipcRenderer.invoke('in:list'),
+  inSet: c => ipcRenderer.invoke('in:set', c),
+  inRec: on => ipcRenderer.invoke('in:rec', on),
+  inFolder: which => ipcRenderer.invoke('in:folder', which),
+  onIn: cb => { ipcRenderer.on('in:state', (e, s) => { try { cb(s); } catch (_) {} }); },
+  onInLev: cb => { ipcRenderer.on('in:lev', (e, s) => { try { cb(s); } catch (_) {} }); },
   /* aggiornamento del programma */
   updState: () => ipcRenderer.invoke('upd:state'),
   updCheck: () => ipcRenderer.invoke('upd:check'),

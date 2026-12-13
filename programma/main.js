@@ -76,6 +76,8 @@ function start(cfg) {
       if (m && m.id && asio.wait.has(m.id)) { const f = asio.wait.get(m.id); asio.wait.delete(m.id); f(m); return; }
       if (!m) return;
       if (m.t === 'stats') { asio.stats = m; return; }
+      if (m.t === 'inlev') { if (regia && !regia.isDestroyed()) regia.webContents.send('in:lev', m); return; }
+      if (m.t === 'recst') { inp.rec = Object.assign({}, m.rec, { started: inp.rec && inp.rec.started }); inBroadcast(); return; }
       if (m.t === 'log') { alog(m.msg); return; }
       if (m.t === 'error') { alog('errore:', m.msg, m.raw || ''); asio.state.err = m.msg; asioBroadcast(); }
     });
@@ -87,6 +89,10 @@ function start(cfg) {
       Object.assign(asio.state, { open: false, gen: asio.state.gen + 1 });
       if (asio.quitting) return;
       alog('il motore audio è uscito, codice', code);
+      if (inp.rec && inp.rec.on) { alog('registrazione interrotta: il motore audio si è fermato'); inp.rec = { on: false, err: 'La registrazione si è interrotta perché il motore audio si è fermato. I file fino a quel momento sono salvi.' }; }
+      Object.assign(inp.state, { open: false });
+      if (inp.cfg.on && asio.restarts < 5) setTimeout(() => { if (inp.cfg.on && !inp.state.open) inApply(); }, 1500);
+      inBroadcast();
       if (was && asio.want && asio.restarts < 5) {
         asio.restarts++;
         asio.state.err = 'Il motore audio si è fermato: lo riavvio.';
@@ -158,6 +164,7 @@ function start(cfg) {
       if (m.t === 'error') { ndi.err = m.msg; nlog('errore:', m.msg); ndiBroadcast(); }
       else if (m.t === 'open') { ndi.err = ''; nlog('sorgente attiva:', m.name, '(' + m.version + ')'); }
       else if (m.t === 'stats') { ndi.sources = m.sources; ndiBroadcast(); }
+      else if (m.t === 'log') nlog(m.msg);
     });
     w.on('error', e => nlog('il thread NDI si è fermato:', String(e && e.stack || e)));
     w.on('exit', () => {
@@ -185,7 +192,7 @@ function start(cfg) {
     w.webContents.on('paint', (e, dirty, img) => {
       if (!ndi.worker) return;
       const sz = img.getSize(), bm = img.toBitmap();
-      if ((sz.width !== 1920 || sz.height !== 1080) && !w._warned) { w._warned = true; nlog('attenzione: la pagina NDI ' + kind + ' esce a ' + sz.width + '×' + sz.height); }
+      if ((sz.width !== 1920 || sz.height !== 1080) && !w._warned) { w._warned = true; nlog('la pagina NDI ' + kind + ' esce a ' + sz.width + '×' + sz.height + ': la porto a 1920×1080'); }
       const ab = bm.buffer.slice(bm.byteOffset, bm.byteOffset + bm.byteLength);
       ndi.worker.postMessage({ t: 'frame', id: kind, buf: ab, w: sz.width, h: sz.height }, [ab]);
     });
@@ -259,16 +266,101 @@ function start(cfg) {
   ipcMain.handle('upd:discard', e => updCall(e, async () => upd.discard()));
   ipcMain.handle('upd:restart', (e, mode) => updCall(e, async () => upd.restart(mode === 'ripristina' ? 'ripristina' : 'aggiorna', () => app.quit())));
 
+  /* ---------- ingresso da Dante (ASIO): livelli, registrazione per le prove, diario della proiezione ---------- */
+  const IN_FILE = path.join(cfg.dataDir, 'ingresso.json');
+  const IN_LABELS = ['Voce 1', 'Voce 2', 'Voce 3', 'Voce 4', 'Pastore 1', 'Pastore 2', 'Streaming Sx', 'Streaming Dx'];
+  const IN_ROLES = ['voce', 'voce', 'voce', 'voce', 'pastore', 'pastore', 'mix', 'mix'];
+  function inDefaults() {
+    return { on: false, name: '', first: 0, n: 8,
+      ch: Array.from({ length: 32 }, (_, i) => ({ label: IN_LABELS[i] || 'Canale ' + (i + 1), role: IN_ROLES[i] || 'altro', rec: i < 8 })) };
+  }
+  function inClean(c) {
+    const d = inDefaults(), o = Object.assign({}, d, c || {});
+    o.on = !!o.on; o.name = String(o.name || ''); o.first = Math.max(0, Math.min(63, o.first | 0)); o.n = Math.max(1, Math.min(32, o.n | 0 || 8));
+    o.ch = d.ch.map((x, i) => {
+      const y = (c && Array.isArray(c.ch) && c.ch[i]) || {};
+      return { label: String(y.label != null ? y.label : x.label).slice(0, 40), role: ['voce', 'pastore', 'mix', 'altro'].indexOf(y.role) >= 0 ? y.role : x.role, rec: y.rec != null ? !!y.rec : x.rec };
+    });
+    return o;
+  }
+  let inCfg0 = null; try { inCfg0 = JSON.parse(fs.readFileSync(IN_FILE, 'utf8')); } catch (e) {}
+  const inp = { cfg: inClean(inCfg0), state: { open: false, rate: 0, inN: 0, inMax: 0, err: '' }, rec: { on: false }, diary: null };
+  function inSave() { try { fs.writeFileSync(IN_FILE, JSON.stringify(inp.cfg, null, 2)); } catch (e) { alog('ingresso: non salvo le impostazioni', e.message); } }
+  function inView() { return { available: asioOk, cfg: inp.cfg, state: inp.state, rec: inp.rec, dir: path.join(cfg.dataDir, 'registrazioni') }; }
+  function inBroadcast() { if (regia && !regia.isDestroyed()) regia.webContents.send('in:state', inView()); }
+  async function inApply() {
+    const c = inp.cfg;
+    const r = await asioCall({ t: 'input', cfg: c.on && c.name ? { name: c.name, first: c.first, n: c.n } : null }, 20000);
+    if (!(c.on && c.name)) Object.assign(inp.state, { open: false, rate: 0, inN: 0, err: '' });
+    else if (r.ok) { Object.assign(inp.state, { open: true, rate: r.rate || 0, inN: r.inN || 0, inMax: r.inMax || 0, err: '' }); if (!r.same) alog('ingresso ASIO aperto:', c.name, 'canali', c.first + 1, '-', c.first + (r.inN || 0), r.rate, 'Hz'); }
+    else { Object.assign(inp.state, { open: false, err: r.err || 'L’ingresso ASIO non si apre.' }); alog('ingresso ASIO non si apre:', c.name, r.err || '', r.raw || ''); }
+    if (inp.rec.on && !inp.state.open) inp.rec = { on: false };
+    inBroadcast();
+    return inView();
+  }
+  function stamp() { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()); }
+  function diaryLine(st) {                     // una riga per ogni cambio di ciò che è in onda, con i secondi dall'inizio della registrazione
+    const D = inp.diary; if (!D || !st) return;
+    const e = st.elemento || {}, m = st.media || {};
+    const key = [st.nero ? 'nero' : '', e.tipo, e.titolo, e.slide, m.nome, m.inRiproduzione].join('|');
+    if (key === D.key) return;
+    D.key = key;
+    const row = { t: +((Date.now() - D.t0) / 1000).toFixed(1), nero: !!st.nero, tipo: e.tipo || null, titolo: e.titolo || null, slide: e.slide || null,
+      sezione: (st.testo && st.testo.sezione) || null, media: m.nome || null, inRiproduzione: !!m.inRiproduzione };
+    try { fs.appendFileSync(D.file, JSON.stringify(row) + '\n'); } catch (e) {}
+  }
+  async function inRec(on) {
+    if (!on) {
+      const r = await asioCall({ t: 'rec', on: false });
+      if (inp.diary) alog('registrazione fermata:', inp.diary.dir, Math.round(r.seconds || 0), 's');
+      inp.diary = null; inp.rec = { on: false, last: r.dir || (inp.rec && inp.rec.dir) || '' };
+      inBroadcast(); return Object.assign({ ok: true }, inView());
+    }
+    if (!inp.state.open) return Object.assign({ ok: false, err: 'Attiva prima l’ingresso da Dante.' }, inView());
+    const dir = path.join(cfg.dataDir, 'registrazioni', stamp());
+    const chans = []; for (let i = 0; i < inp.state.inN; i++) if (inp.cfg.ch[i].rec) chans.push({ i: i, label: inp.cfg.ch[i].label });
+    const r = await asioCall({ t: 'rec', on: true, dir: dir, chans: chans });
+    if (!r.ok) return Object.assign({ ok: false, err: r.err }, inView());
+    const info = { inizio: new Date().toISOString(), programma: 'Proietta ' + server.VERSION, scheda: inp.cfg.name, frequenza: 16000, frequenzaScheda: inp.state.rate,
+      canali: chans.map((c, k) => ({ canale: inp.cfg.first + c.i + 1, nome: c.label, ruolo: inp.cfg.ch[c.i].role, file: r.files[k] })) };
+    try { fs.writeFileSync(path.join(dir, 'info.json'), JSON.stringify(info, null, 2)); } catch (e) {}
+    inp.diary = { dir: dir, file: path.join(dir, 'proiezione.jsonl'), t0: Date.now(), key: null };
+    try { diaryLine(srv.stato()); } catch (e) {}
+    inp.rec = { on: true, dir: dir, seconds: 0, bytes: 0, started: Date.now() };
+    alog('registrazione iniziata:', dir, chans.length, 'canali');
+    inBroadcast();
+    return Object.assign({ ok: true }, inView());
+  }
+  inp.onOut = st => { if (inp.diary) diaryLine(st); };
+  ipcMain.handle('in:state', e => (isOurs(e.sender) ? inView() : null));
+  ipcMain.handle('in:list', e => (isOurs(e.sender) && asioOk ? asioCall({ t: 'list' }, 20000) : { ok: false, devices: [] }));
+  ipcMain.handle('in:set', (e, c) => {
+    if (!isOurs(e.sender) || !asioOk) return inView();
+    const prev = inp.cfg; inp.cfg = inClean(Object.assign({}, prev, c || {}));
+    inSave();
+    const dev = ['on', 'name', 'first', 'n'].some(k => prev[k] !== inp.cfg[k]);
+    if (dev) return inApply();
+    inBroadcast(); return inView();
+  });
+  ipcMain.handle('in:rec', (e, on) => (isOurs(e.sender) && asioOk ? inRec(!!on) : null));
+  ipcMain.handle('in:folder', (e, which) => {
+    if (!isOurs(e.sender)) return false;
+    const root = path.join(cfg.dataDir, 'registrazioni');
+    const d = which === 'ultima' && inp.rec && (inp.rec.dir || inp.rec.last) ? (inp.rec.dir || inp.rec.last) : root;
+    try { fs.mkdirSync(d, { recursive: true }); } catch (err) {}
+    return shell.openPath(d).then(x => !x);
+  });
+
   ipcMain.handle('output:open', (e, id) => (isOurs(e.sender) ? openOutput(id) : false));
   ipcMain.handle('output:close', e => { if (isOurs(e.sender)) closeOutput(); return true; });
 
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => { ndi.quitting = true; Object.keys(ndi.wins).forEach(k => { try { ndi.wins[k].destroy(); } catch (e) {} }); if (ndi.worker) { try { ndi.worker.terminate(); } catch (e) {} }
-    asio.quitting = true; try { if (asio.proc) asio.proc.kill(); } catch (e) {} try { if (srv) srv.close(); } catch (e) {} });
+    asio.quitting = true; try { if (asio.proc && inp.rec.on) asio.proc.postMessage({ t: 'rec', on: false, id: 0 }); } catch (e) {} try { if (asio.proc) setTimeout(() => { try { asio.proc && asio.proc.kill(); } catch (e) {} }, inp.rec.on ? 400 : 0); } catch (e) {} try { if (srv) srv.close(); } catch (e) {} });
   process.on('uncaughtException', e => { try { if (srv) srv.log('errore', e); } catch (_) {} });
 
   app.whenReady().then(async () => {
-    try { srv = await server.start({ dataDir: cfg.dataDir, webDir: path.join(cfg.codeDir, 'web'), port: +process.env.PROIETTA_PORT || 4680, fetch: (u, o) => net.fetch(u, o) }); }
+    try { srv = await server.start({ dataDir: cfg.dataDir, webDir: path.join(cfg.codeDir, 'web'), port: +process.env.PROIETTA_PORT || 4680, fetch: (u, o) => net.fetch(u, o), onOut: st => inp.onOut(st) }); }
     catch (e) { dialog.showErrorBox('Proietta', 'Il programma non riesce ad avviarsi.\n\n' + String((e && e.message) || e)); app.quit(); return; }
     base = 'http://127.0.0.1:' + srv.port;
     srv.log('finestre: codice in', cfg.codeDir, cfg.external ? '(cartella esterna)' : '(incluso)', 'electron', process.versions.electron, process.platform, process.arch);
@@ -297,11 +389,12 @@ function start(cfg) {
     regia.on('move', notify);
     regia.loadURL(base + '/');
     if (ndi.cfg.schermo || ndi.cfg.testo) setTimeout(ndiApply, 800);        // l'uscita NDI riparte da sola
+    if (asioOk && inp.cfg.on && inp.cfg.name) setTimeout(inApply, 1200);     // anche l'ingresso da Dante
 
     const onScreens = () => { if (outDisplay !== null && !screen.getAllDisplays().some(d => d.id === outDisplay)) closeOutput(); else notify(); };
     screen.on('display-added', onScreens); screen.on('display-removed', onScreens); screen.on('display-metrics-changed', onScreens);
 
-    if (process.env.PROIETTA_TEST) require(process.env.PROIETTA_TEST)({ app: app, regia: regia, base: base, srv: srv, openOutput: openOutput, closeOutput: closeOutput, displays: displays, getOut: () => out, asio: asio, ndi: ndi, upd: upd });
+    if (process.env.PROIETTA_TEST) require(process.env.PROIETTA_TEST)({ app: app, regia: regia, base: base, srv: srv, openOutput: openOutput, closeOutput: closeOutput, displays: displays, getOut: () => out, asio: asio, ndi: ndi, upd: upd, inp: inp });
   });
 }
 

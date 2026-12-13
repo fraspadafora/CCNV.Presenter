@@ -1,8 +1,11 @@
 'use strict';
 /* Motore audio ASIO. Gira in un thread a parte dentro il processo audio di Proietta.
-   Riceve il suono delle finestre (blocchi stereo a 32 bit), lo mescola e lo consegna
-   alla scheda ASIO attraverso RtAudio (pacchetto audify). Corregge da solo la piccola
-   differenza di velocità fra l'orologio del computer e quello di Dante. */
+   Uscita: riceve il suono delle finestre (blocchi stereo a 32 bit), lo mescola e lo consegna
+   alla scheda ASIO attraverso RtAudio (pacchetto audify), correggendo la piccola differenza
+   di velocità fra l'orologio del computer e quello di Dante.
+   Ingresso (dalla 0.10): legge i canali in arrivo dalla stessa scheda, ne misura il livello e,
+   a richiesta, li registra uno per file (16 kHz, 16 bit) per le prove del suggeritore dei canti.
+   ASIO apre una sola connessione per scheda: uscita e ingresso viaggiano nello stesso flusso. */
 const { parentPort, workerData } = require('worker_threads');
 const path = require('path');
 const fs = require('fs');
@@ -25,12 +28,12 @@ function msgFor(e) {
   const s = String((e && e.message) || e || '');
   if (/single-threaded apartment/i.test(s)) return 'Il motore audio non riesce a preparare ASIO su questo computer (' + s + ').';
   if (/sample rate/i.test(s)) return 'Il driver ASIO non accetta la frequenza di campionamento. Controlla quella impostata per Dante Virtual Soundcard in Dante Controller.';
-  if (/channel count|offset/i.test(s)) return 'Il driver ASIO non ha i canali scelti. Scegli un’altra coppia di canali.';
+  if (/channel count|offset/i.test(s)) return 'Il driver ASIO non ha i canali scelti. Scegli altri canali.';
   if (/unable to load driver|driver .*error|error \(|not present|initialization/i.test(s)) return 'Il driver ASIO non si apre. Controlla che Dante Virtual Soundcard sia avviata in modalità ASIO e che nessun altro programma la stia usando.';
   return 'ASIO ha segnalato un errore: ' + s;
 }
 
-/* ---------- sorgenti: una per finestra di Proietta che manda suono ---------- */
+/* ---------- sorgenti dell'uscita: una per finestra di Proietta che manda suono ---------- */
 const sources = new Map();
 function src(id) {
   let s = sources.get(id);
@@ -65,11 +68,140 @@ function mix(n) {
   return out;
 }
 
-/* ---------- dispositivo ---------- */
+/* ---------- ingresso: livelli e registrazione ---------- */
+const OUT_RATE = 16000;
+/* filtro passa-basso (finestra di Blackman) per scendere a 16 kHz senza ripiegamenti */
+function lowpass(rate, taps) {
+  const fc = 7200 / rate, h = new Float32Array(taps), M = taps - 1; let sum = 0;
+  for (let i = 0; i < taps; i++) {
+    const x = i - M / 2, s = x === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * x) / (Math.PI * x);
+    const w = 0.42 - 0.5 * Math.cos(2 * Math.PI * i / M) + 0.08 * Math.cos(4 * Math.PI * i / M);
+    h[i] = s * w; sum += h[i];
+  }
+  for (let i = 0; i < taps; i++) h[i] /= sum;
+  return h;
+}
+class Down {                              // da rate a 16 kHz, un canale
+  constructor(rate) {
+    this.step = rate / OUT_RATE; this.h = lowpass(rate, rate >= 88200 ? 63 : 33); this.L = this.h.length;
+    this.hist = new Float32Array(this.L * 2); this.hi = 0; this.pos = 0; this.n = 0;
+  }
+  /* aggiunge un campione; restituisce un campione a 16 kHz quando è il momento, altrimenti null */
+  add(x) {
+    const L = this.L; this.hist[this.hi] = x; this.hist[this.hi + L] = x; this.hi = (this.hi + 1) % L; this.n++;
+    if (this.n < this.pos + 1) return null;
+    this.pos += this.step;
+    let acc = 0; const b = this.hi, H = this.hist, h = this.h;
+    for (let k = 0; k < L; k++) acc += h[k] * H[b + k];
+    return acc;
+  }
+}
+class Wav {                               // WAV mono 16 bit che resta leggibile anche se il computer si spegne di colpo
+  constructor(file) { this.file = file; this.fd = fs.openSync(file, 'w'); this.bytes = 0; fs.writeSync(this.fd, Wav.head(0)); }
+  static head(n) {
+    const h = Buffer.alloc(44);
+    h.write('RIFF', 0); h.writeUInt32LE(36 + n, 4); h.write('WAVE', 8); h.write('fmt ', 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+    h.writeUInt32LE(OUT_RATE, 24); h.writeUInt32LE(OUT_RATE * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(n, 40);
+    return h;
+  }
+  write(i16) { if (!i16.length) return; const b = Buffer.from(i16.buffer, i16.byteOffset, i16.byteLength); fs.writeSync(this.fd, b, 0, b.length, 44 + this.bytes); this.bytes += b.length; }
+  patch() { fs.writeSync(this.fd, Wav.head(this.bytes), 0, 44, 0); }
+  close() { try { this.patch(); } catch (e) {} try { fs.closeSync(this.fd); } catch (e) {} }
+}
+const inp = { n: 0, peak: null, sq: null, cnt: 0, clip: null, lastPost: 0 };
+let rec = null;   // { dir, chans:[{i, wav, down, buf:Int16Array, k}], t0, frames, rate, err, lastPatch, lastDisk }
+
+function onInput(data) {
+  if (!dev || !dev.inN) return;
+  const N = dev.inN;
+  let f;
+  if (data instanceof Float32Array) f = data;
+  else if (data.byteOffset % 4 === 0) f = new Float32Array(data.buffer, data.byteOffset, data.byteLength >> 2);
+  else { f = new Float32Array(data.byteLength >> 2); new Uint8Array(f.buffer).set(new Uint8Array(data.buffer, data.byteOffset, f.byteLength)); }
+  const frames = (f.length / N) | 0;
+  if (!inp.peak || inp.peak.length !== N) { inp.peak = new Float32Array(N); inp.sq = new Float64Array(N); inp.clip = new Uint8Array(N); inp.cnt = 0; }
+  for (let i = 0; i < frames; i++) {
+    const o = i * N;
+    for (let c = 0; c < N; c++) {
+      const v = f[o + c], a = v < 0 ? -v : v;
+      if (a > inp.peak[c]) inp.peak[c] = a;
+      inp.sq[c] += v * v;
+      if (a >= 0.999) inp.clip[c] = 1;
+    }
+  }
+  inp.cnt += frames;
+  if (rec) recPush(f, frames, N);
+  const now = Date.now();
+  if (now - inp.lastPost >= 100 && inp.cnt) {
+    const peak = Array.from(inp.peak, x => +x.toFixed(4)), rms = Array.from(inp.sq, x => +Math.sqrt(x / inp.cnt).toFixed(4)), clip = Array.from(inp.clip);
+    post({ t: 'inlev', peak: peak, rms: rms, clip: clip });
+    inp.peak.fill(0); inp.sq.fill(0); inp.clip.fill(0); inp.cnt = 0; inp.lastPost = now;
+  }
+}
+
+function recPush(f, frames, N) {
+  for (const ch of rec.chans) {
+    if (ch.i >= N) continue;
+    for (let i = 0; i < frames; i++) {
+      const y = ch.down.add(f[i * N + ch.i]);
+      if (y === null) continue;
+      const v = Math.max(-1, Math.min(1, y));
+      ch.buf[ch.k++] = v < 0 ? v * 32768 : v * 32767;
+      if (ch.k === ch.buf.length) recFlush(ch);
+    }
+  }
+  rec.frames += frames;
+  const now = Date.now();
+  if (now - rec.lastPatch > 10000) { rec.lastPatch = now; rec.chans.forEach(ch => { recFlush(ch); try { ch.wav.patch(); } catch (e) {} }); recDisk(); }
+}
+function recFlush(ch) {
+  if (!ch.k) return;
+  try { ch.wav.write(ch.buf.subarray(0, ch.k)); } catch (e) { recFail('Non riesco a scrivere la registrazione: ' + ((e && e.message) || e)); }
+  ch.k = 0;
+}
+function recDisk() {
+  if (!rec) return;
+  try {
+    const s = fs.statfsSync(rec.dir), free = s.bavail * s.bsize;
+    rec.free = free;
+    if (free < 300 * 1048576) recFail('Disco quasi pieno: ho fermato la registrazione per non disturbare il resto.');
+  } catch (e) {}
+}
+function recFail(msg) { if (!rec) return; rec.err = msg; recStop(); post({ t: 'log', msg: 'registrazione fermata: ' + msg }); }
+function recStart(m) {
+  if (rec) recStop();
+  if (!dev || !dev.inN) return { ok: false, err: 'L’ingresso ASIO non è attivo.' };
+  try { fs.mkdirSync(m.dir, { recursive: true }); } catch (e) { return { ok: false, err: 'Non riesco a creare la cartella delle registrazioni.' }; }
+  const chans = [];
+  try {
+    for (const c of m.chans || []) {
+      if (c.i < 0 || c.i >= dev.inN) continue;
+      const name = String(c.i + 1).padStart(2, '0') + ' - ' + String(c.label || ('Canale ' + (c.i + 1))).replace(/[\\/:*?"<>|]+/g, '_').slice(0, 40) + '.wav';
+      chans.push({ i: c.i, file: name, wav: new Wav(path.join(m.dir, name)), down: new Down(dev.rate), buf: new Int16Array(OUT_RATE), k: 0 });
+    }
+  } catch (e) { chans.forEach(c => c.wav.close()); return { ok: false, err: 'Non riesco a creare i file della registrazione.' }; }
+  if (!chans.length) return { ok: false, err: 'Scegli almeno un canale da registrare.' };
+  rec = { dir: m.dir, chans: chans, t0: Date.now(), frames: 0, rate: dev.rate, err: '', lastPatch: Date.now(), free: 0 };
+  recDisk();
+  return { ok: true, dir: m.dir, files: chans.map(c => c.file) };
+}
+function recStop() {
+  if (!rec) return { ok: true };
+  const r = rec; rec = null;
+  r.chans.forEach(ch => { recFlush(ch); ch.wav.close(); });
+  return { ok: true, dir: r.dir, seconds: r.frames / r.rate, err: r.err };
+}
+function recState() {
+  if (!rec) return { on: false };
+  return { on: true, dir: rec.dir, seconds: rec.frames / rec.rate, bytes: rec.chans.reduce((a, c) => a + c.wav.bytes, 0), free: rec.free, chans: rec.chans.map(c => c.i) };
+}
+
+/* ---------- dispositivo: un solo flusso ASIO per uscita e ingresso ---------- */
 let dev = null, written = 0, consumed = 0, lastCb = 0, stallSaid = false, cache = [];
+const want = { out: null, inp: null };          // out: {name, first}; inp: {name, first, n}
 const queueLen = () => written - consumed;
 function topUp() {
-  if (!dev) return;
+  if (!dev || !dev.out) return;
   const QN = dev.frameSize <= 256 ? 4 : 3;
   while (dev && queueLen() < QN) {
     const f = mix(dev.frameSize);
@@ -80,24 +212,37 @@ function topUp() {
 function onFrame() { consumed++; lastCb = Date.now(); stallSaid = false; topUp(); }
 function onErr(type, msg) { post({ t: type <= 1 ? 'log' : 'error', msg: type <= 1 ? 'avviso ASIO: ' + msg : msgFor(msg), raw: String(msg) }); }
 
-function openReal(d) {
+function sameCfg(a, b) { return JSON.stringify(a || null) === JSON.stringify(b || null); }
+function devName() { return (want.out && want.out.name) || (want.inp && want.inp.name) || ''; }
+
+function openReal() {
   const L = lib();
   if (!L) return { ok: false, err: 'Il componente ASIO non si carica su questo computer.', raw: nativeErr };
+  const name = devName(), o = want.out, ip = want.inp;
+  if (o && ip && o.name !== ip.name) return { ok: false, err: 'Uscita e ingresso ASIO devono essere sulla stessa scheda (“' + o.name + '” e “' + ip.name + '”).' };
   let rt;
   try { rt = new L.RtAudio(API); } catch (e) { return { ok: false, err: msgFor(e), raw: String(e && e.message || e) }; }
   let list;
   try { list = rt.getDevices(); } catch (e) { return { ok: false, err: msgFor(e), raw: String(e && e.message || e) }; }
-  const info = list.find(x => x.name === d.name && x.outputChannels > 0);
-  if (!info) return { ok: false, err: 'Non trovo “' + d.name + '” fra i dispositivi ASIO. Controlla che Dante Virtual Soundcard sia avviata in modalità ASIO.' };
-  if (d.first + 2 > info.outputChannels) return { ok: false, err: '“' + d.name + '” ha solo ' + info.outputChannels + ' canali in uscita: scegli un’altra coppia.' };
+  const info = list.find(x => x.name === name);
+  if (!info) return { ok: false, err: 'Non trovo “' + name + '” fra i dispositivi ASIO. Controlla che Dante Virtual Soundcard sia avviata in modalità ASIO.' };
+  if (o && o.first + 2 > info.outputChannels) return { ok: false, err: '“' + name + '” ha solo ' + info.outputChannels + ' canali in uscita: scegli un’altra coppia.' };
+  let inN = 0;
+  if (ip) {
+    if (!info.inputChannels) return { ok: false, err: '“' + name + '” non ha canali in ingresso.' };
+    inN = Math.max(1, Math.min(ip.n, info.inputChannels - ip.first));
+    if (inN < 1) return { ok: false, err: '“' + name + '” ha solo ' + info.inputChannels + ' canali in ingresso.' };
+  }
   const rates = [info.preferredSampleRate].concat(info.sampleRates || []).filter((x, i, a) => x && a.indexOf(x) === i);
   if (!rates.length) rates.push(48000);
   let last = null;
   for (const rate of rates) {
     try {
-      const fsz = rt.openStream({ deviceId: info.id, nChannels: 2, firstChannel: d.first }, null, F32, rate,
-        API === APIS.WINDOWS_ASIO ? 0 : 512, 'Proietta', null, onFrame, 0, onErr);
-      dev = { rt: rt, name: d.name, first: d.first, rate: rate, frameSize: fsz, write: f => rt.write(Buffer.from(f.buffer, f.byteOffset, f.byteLength)) };
+      const fsz = rt.openStream(o ? { deviceId: info.id, nChannels: 2, firstChannel: o.first } : null,
+        ip ? { deviceId: info.id, nChannels: inN, firstChannel: ip.first } : null,
+        F32, rate, API === APIS.WINDOWS_ASIO ? 0 : 512, 'Proietta', ip ? onInput : null, o ? onFrame : null, 0, onErr);
+      dev = { rt: rt, name: name, out: !!o, first: o ? o.first : 0, inN: inN, inFirst: ip ? ip.first : 0, inMax: info.inputChannels,
+        rate: rate, frameSize: fsz, write: f => rt.write(Buffer.from(f.buffer, f.byteOffset, f.byteLength)) };
       break;
     } catch (e) { last = e; }
   }
@@ -106,32 +251,49 @@ function openReal(d) {
   topUp();
   try { rt.start(); } catch (e) { try { rt.closeStream(); } catch (_) {} dev = null; return { ok: false, err: msgFor(e), raw: String(e && e.message || e) }; }
   let lat = 0; try { lat = rt.getStreamLatency(); } catch (e) {}
-  return { ok: true, rate: dev.rate, frameSize: dev.frameSize, latency: lat };
+  return { ok: true, rate: dev.rate, frameSize: dev.frameSize, latency: lat, inN: inN, inMax: info.inputChannels };
 }
 
-/* scheda finta per le prove: consuma i blocchi con il suo orologio e registra quello che "suona" */
+/* scheda finta per le prove: consuma i blocchi con il suo orologio, registra quello che "suona"
+   e, se l'ingresso è attivo, produce canali di prova (toni a intermittenza, uno diverso per canale) */
 const REC_S = 30;
-function openFake(d) {
-  const rate = 48000, frameSize = 256, speed = workerData.speed || 1;
-  const rec = new Float32Array(rate * REC_S * 2);
+function openFake() {
+  const rate = 48000, frameSize = 256, speed = workerData.speed || 1, o = want.out, ip = want.inp;
+  const inN = ip ? Math.max(1, Math.min(ip.n, 16 - ip.first)) : 0;
+  const rec_ = new Float32Array(rate * REC_S * 2);
   const q = [];
-  dev = { fake: true, name: d.name, first: d.first, rate: rate, frameSize: frameSize, q: q, rec: rec, recN: 0, played: 0, under: 0, t0: process.hrtime.bigint(),
+  dev = { fake: true, name: devName(), out: !!o, first: o ? o.first : 0, inN: inN, inFirst: ip ? ip.first : 0, inMax: 16,
+    rate: rate, frameSize: frameSize, q: q, rec: rec_, recN: 0, played: 0, under: 0, t0: process.hrtime.bigint(), inPos: 0,
     write: f => q.push(f) };
   written = consumed = 0; lastCb = Date.now();
   topUp();
+  const inBuf = new Float32Array(frameSize * Math.max(inN, 1));
   dev.timer = setInterval(() => {
     if (!dev || !dev.fake) return;
     const due = Number(process.hrtime.bigint() - dev.t0) / 1e9 * rate * speed;
     while (dev && dev.played + frameSize <= due) {
-      const f = q.shift();
+      if (dev.out) {
+        const f = q.shift();
+        const at = dev.recN % (rate * REC_S);
+        if (f) rec_.set(f, at * 2); else { rec_.fill(0, at * 2, at * 2 + frameSize * 2); dev.under++; }
+        dev.recN += frameSize;
+        if (f) onFrame();
+      }
       dev.played += frameSize;
-      const at = dev.recN % (rate * REC_S);
-      if (f) rec.set(f, at * 2); else { rec.fill(0, at * 2, at * 2 + frameSize * 2); dev.under++; }
-      dev.recN += frameSize;
-      if (f) onFrame();
+      if (inN) {
+        for (let i = 0; i < frameSize; i++) {
+          const tt = (dev.inPos + i) / rate;
+          for (let c = 0; c < inN; c++) {
+            const on = Math.floor(tt / (1 + c * 0.5)) % 2 === 0;        // ogni canale si accende e si spegne con un suo ritmo
+            inBuf[i * inN + c] = on ? (0.05 + 0.1 * c) * Math.sin(2 * Math.PI * 220 * (c + 1) * tt) : 0;
+          }
+        }
+        dev.inPos += frameSize;
+        onInput(inBuf);
+      }
     }
   }, 2);
-  return { ok: true, rate: rate, frameSize: frameSize, latency: frameSize };
+  return { ok: true, rate: rate, frameSize: frameSize, latency: frameSize, inN: inN, inMax: 16 };
 }
 function dumpFake(file) {
   if (!dev || !dev.fake || !file) return { ok: false };
@@ -149,28 +311,40 @@ function dumpFake(file) {
   return { ok: true, file: file, seconds: total / rate, deviceUnderruns: dev.under };
 }
 
-function close() {
+function closeDev() {
   if (!dev) return;
   const d = dev; dev = null;
   if (d.fake) clearInterval(d.timer);
   else { try { d.rt.stop(); } catch (e) {} try { d.rt.closeStream(); } catch (e) {} }
   sources.forEach(s => { s.play = false; s.r = s.w; });
 }
+/* porta il flusso a quello che è richiesto adesso (uscita, ingresso, entrambi o niente) */
+let have = { out: null, inp: null };
+function reconcile() {
+  if (sameCfg(have, want) && (dev || (!want.out && !want.inp))) return { ok: true, same: true };
+  if (rec) recStop();
+  closeDev();
+  have = { out: null, inp: null };
+  if (!want.out && !want.inp) return { ok: true };
+  const r = workerData.fake ? openFake() : openReal();
+  if (r.ok) have = JSON.parse(JSON.stringify(want));
+  return r;
+}
 function list() {
-  if (workerData.fake) return { ok: true, devices: [{ name: 'Dante Virtual Soundcard (prova)', out: 8, rate: 48000 }, { name: 'Scheda stereo (prova)', out: 2, rate: 48000 }] };
+  if (workerData.fake) return { ok: true, devices: [{ name: 'Dante Virtual Soundcard (prova)', out: 8, in: 16, rate: 48000 }, { name: 'Scheda stereo (prova)', out: 2, in: 2, rate: 48000 }] };
   if (dev) return { ok: true, devices: cache, cached: true };
   const L = lib();
   if (!L) return { ok: false, devices: [], err: 'Il componente ASIO non si carica su questo computer.', raw: nativeErr };
   try {
     const rt = new L.RtAudio(API);
-    cache = rt.getDevices().filter(x => x.outputChannels > 0).map(x => ({ name: x.name, out: x.outputChannels, rate: x.preferredSampleRate }));
+    cache = rt.getDevices().filter(x => x.outputChannels > 0 || x.inputChannels > 0).map(x => ({ name: x.name, out: x.outputChannels, in: x.inputChannels, rate: x.preferredSampleRate }));
     return { ok: true, devices: cache };
   } catch (e) { return { ok: false, devices: [], err: msgFor(e), raw: String(e && e.message || e) }; }
 }
 
 parentPort.on('message', m => {
   if (m.t === 'pcm') {
-    if (!dev) return;
+    if (!dev || !dev.out) return;
     const f = m.buf instanceof Float32Array ? m.buf : new Float32Array(m.buf.buffer || m.buf, m.buf.byteOffset || 0, (m.buf.byteLength || m.buf.length * 4) >> 2);
     push(src(m.id), f);
     return;
@@ -179,24 +353,31 @@ parentPort.on('message', m => {
   let r;
   if (m.t === 'list') r = list();
   else if (m.t === 'open') {
-    const d = { name: String(m.dev && m.dev.name || ''), first: Math.max(0, m.dev && m.dev.first | 0) };
-    if (dev && dev.name === d.name && dev.first === d.first) r = { ok: true, rate: dev.rate, frameSize: dev.frameSize, same: true };
-    else { close(); r = workerData.fake ? openFake(d) : openReal(d); }
+    want.out = { name: String(m.dev && m.dev.name || ''), first: Math.max(0, m.dev && m.dev.first | 0) };
+    r = reconcile();
+    if (r.ok && dev) r = Object.assign({}, r, { rate: dev.rate, frameSize: dev.frameSize });
   }
-  else if (m.t === 'close') { close(); r = { ok: true }; }
+  else if (m.t === 'close') { want.out = null; r = reconcile(); r = { ok: true }; }
+  else if (m.t === 'input') {
+    want.inp = m.cfg && m.cfg.name ? { name: String(m.cfg.name), first: Math.max(0, m.cfg.first | 0), n: Math.max(1, Math.min(32, m.cfg.n | 0 || 8)) } : null;
+    r = reconcile();
+    if (r.ok && dev) r = Object.assign({}, r, { rate: dev.rate, inN: dev.inN, inMax: dev.inMax, out: dev.out });
+  }
+  else if (m.t === 'rec') r = m.on ? recStart(m) : recStop();
   else if (m.t === 'dump') r = dumpFake(m.file || workerData.wav);
   else r = { ok: false, err: 'richiesta sconosciuta' };
   post(Object.assign({ id: m.id }, r));
 });
 
-/* controlli periodici: statistiche e blocco del driver */
+/* controlli periodici: statistiche, blocco del driver, stato della registrazione */
 setInterval(() => {
+  if (rec) post({ t: 'recst', rec: recState() });
   if (!dev) return;
-  if (Date.now() - lastCb > 1000 && queueLen() > 0) {
+  if (dev.out && Date.now() - lastCb > 1000 && queueLen() > 0) {
     if (!stallSaid) { stallSaid = true; post({ t: 'log', msg: 'la scheda non chiede audio da più di un secondo' }); }
     if (!dev.fake) { try { dev.rt.clearOutputQueue(); } catch (e) {} }
     written = consumed; topUp();
   }
   const ss = []; sources.forEach((s, id) => ss.push({ id: id, fill: Math.round(s.w - s.r), ratio: +s.ratio.toFixed(5), play: s.play, under: s.under, drop: s.drop }));
-  post({ t: 'stats', rate: dev.rate, frameSize: dev.frameSize, queue: queueLen(), target: target(), sources: ss, deviceUnderruns: dev.under || 0 });
+  post({ t: 'stats', rate: dev.rate, frameSize: dev.frameSize, queue: queueLen(), target: target(), sources: ss, deviceUnderruns: dev.under || 0, inN: dev.inN, out: dev.out });
 }, 1000);

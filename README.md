@@ -7,6 +7,7 @@ Programma di proiezione per il culto, pensato per sostituire ProPresenter con le
 - Video, audio e YouTube in scaletta e in libreria, con anteprima (fotogramma del video, immagine, copertina dell’audio), nome modificabile e volume proprio per ogni file.
 - Libreria ordinabile in ogni categoria: per nome, data di aggiunta, durata, tipo o dimensione.
 - Uscita audio su qualsiasi scheda, anche Dante Virtual Soundcard in ASIO (solo Windows), con barre del livello e volume d’uscita generale con tasto Muto (vale anche per NDI).
+- Ingresso da Dante (ASIO, solo Windows): livelli dei canali in arrivo e registrazione per prove, un file per canale, con il diario della proiezione.
 - Uscita NDI per la regia: schermo intero e solo testo con trasparenza, con l'audio dei video (serve NDI Tools sul computer).
 - Stato di cosa è in onda, leggibile in rete dal programma di regia (vedi `docs/integrazione-regia.md`).
 - Schermo intero e solo testo come pagine web per vMix su un altro computer (`http://IP-del-computer:4680/#uscita` e `/#testo`), più una vista palco (`/#palco`).

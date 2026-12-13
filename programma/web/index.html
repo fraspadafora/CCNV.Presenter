@@ -222,6 +222,22 @@ input[type=range]{accent-color:var(--cue);min-width:90px}
 .meter{display:grid;grid-template-columns:auto 1fr;gap:3px 6px;align-items:center}
 .meter .lab{font:500 11px/1 var(--mono)}
 .meter.idle{opacity:.5}
+.btn--live{background:var(--live);border-color:var(--live);color:#fff}
+.in-box{margin-top:6px;display:flex;flex-direction:column;gap:8px}
+.in-box .bar input.num{flex:0 0 auto;width:4.6em;min-width:0}
+.in-box #in-dev{max-width:22em}
+.in-grid{display:flex;flex-direction:column;gap:4px;max-width:760px}
+.in-row{display:grid;grid-template-columns:2.2em minmax(7em,12em) 8.5em 1fr 3.6em auto;gap:8px;align-items:center}
+.in-row.is-off{opacity:.55}
+.in-n{font:600 12px/1 var(--mono);color:var(--muted)}
+.in-name{min-width:0;padding:4px 6px;font-size:13px}
+.in-role{font-size:12.5px;padding:3px 4px}
+.in-bar{position:relative;height:10px;border-radius:3px;background:var(--line);overflow:hidden}
+.in-bar::before{content:'';position:absolute;inset:0 auto 0 0;width:var(--rms,0%);background:var(--ok);transition:width .08s linear}
+.in-bar::after{content:'';position:absolute;top:0;bottom:0;left:var(--pk,0%);width:2px;margin-left:-2px;background:#fff;opacity:.85}
+.in-bar[data-z=hot]::before{background:#e8b33c}
+.in-bar[data-z=clip]::before{background:var(--live)}
+.in-db{font:500 11px/1 var(--mono);text-align:right;color:var(--muted)}
 .volrow{display:grid;grid-template-columns:auto 1fr 3.4em auto;gap:8px;align-items:center}
 .volrow .lab,.volbar .lab{font-size:12px;color:var(--muted)}
 .volrow input[type=range],.volbar input[type=range]{width:100%;min-width:0;accent-color:var(--cue)}
@@ -3047,6 +3063,86 @@ function mountRegia(root){
         R.meter.hidden=!now; pushOut();
       }}),h('span',{class:'note',text:'Mostrano sotto il monitor il livello di brani e video. Per i video di YouTube non sono disponibili.'})));
     A.sync(true); sinks(); loadSinks();
+    p.append(inPanel());
+  }
+
+  /* --- ingresso da Dante: livelli dei canali e registrazione per le prove --- */
+  const In={el:window.proietta&&window.proietta.inState?window.proietta:null,v:null,devs:null,lev:null,box:null,bars:[],t:0};
+  if(In.el&&BOOT.local&&!IS_NDI){
+    In.el.onIn(v=>{ In.v=v; renderIn(); });
+    In.el.onInLev(m=>{ In.lev=m; if(!In.t) In.t=requestAnimationFrame(drawLev); });
+    In.el.inState().then(v=>{ In.v=v; renderIn(); }).catch(()=>{});
+  }
+  const fmtHMS=x=>{ x=Math.max(0,Math.floor(x||0)); return Math.floor(x/3600)+':'+String(Math.floor(x%3600/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0'); };
+  const dbOf=v=>v>0?20*Math.log10(v):-120;
+  function drawLev(){
+    In.t=0; const m=In.lev; if(!m) return;
+    In.bars.forEach((b,i)=>{
+      if(!b.bar.isConnected) return;
+      const pk=m.peak[i]||0, rm=m.rms[i]||0, d=dbOf(pk);
+      b.bar.style.setProperty('--rms',Math.max(0,Math.min(100,(dbOf(rm)+60)/60*100))+'%');
+      b.bar.style.setProperty('--pk',Math.max(0,Math.min(100,(d+60)/60*100))+'%');
+      b.bar.dataset.z=m.clip[i]?'clip':d>-12?'hot':d>-50?'ok':'low';
+      b.db.textContent=d<-59?'—':Math.round(d)+' dB';
+    });
+  }
+  function inSet(c){ return In.el.inSet(c).then(v=>{ if(v){ In.v=v; renderIn(); } }); }
+  function inPanel(){ In.box=h('div',{class:'in-box'}); renderIn(); if(In.el&&In.devs===null) In.el.inList().then(r=>{ In.devs=((r&&r.devices)||[]).filter(d=>d.in>0); renderIn(); },()=>{ In.devs=[]; }); return In.box; }
+  function renderIn(){
+    const box=In.box; if(!box||!box.isConnected) return;
+    if(box.contains(document.activeElement)&&document.activeElement.matches('input[type=text]')){ renderInStatus(); return; }   // non disturbare chi sta scrivendo un nome
+    box.replaceChildren(h('h3',{class:'out-h',text:'Ingresso da Dante'}));
+    const v=In.v;
+    if(!In.el||!v||!v.available){ box.append(h('p',{class:'note',text:'L’ingresso da Dante funziona con il programma installato su Windows, con Dante Virtual Soundcard in modalità ASIO.'})); return; }
+    const c=v.cfg, st=v.state, rec=v.rec||{};
+    const devs=In.devs||[];
+    const sel=h('select',{id:'in-dev','aria-label':'Scheda ASIO da cui ascoltare',onchange:e=>inSet({name:e.target.value,on:!!e.target.value&&c.on})});
+    sel.append(h('option',{value:'',text:In.devs===null?'Cerco le schede…':'Scegli la scheda'}));
+    devs.forEach(d=>sel.append(h('option',{value:d.name,text:d.name+' · '+d.in+' canali in ingresso'})));
+    if(c.name&&!devs.some(d=>d.name===c.name)) sel.append(h('option',{value:c.name,text:c.name+(In.devs===null?'':' (non trovata ora)')}));
+    sel.value=c.name;
+    const onBtn=h('button',{class:'btn btn--sm',type:'button',id:'in-on','aria-pressed':String(c.on),disabled:!c.name||rec.on,text:c.on?'Ascolto attivo':'Ascolta i canali',
+      title:'Cambiare l’ingresso riapre la scheda ASIO: l’audio in uscita si ferma per un attimo',onclick:()=>inSet({on:!c.on})});
+    const first=h('input',{type:'number',id:'in-first',min:1,max:64,value:c.first+1,class:'num','aria-label':'Primo canale',disabled:rec.on,onchange:e=>inSet({first:(+e.target.value||1)-1})});
+    const n=h('input',{type:'number',id:'in-n',min:1,max:32,value:c.n,class:'num','aria-label':'Quanti canali',disabled:rec.on,onchange:e=>inSet({n:+e.target.value||8})});
+    box.append(h('div',{class:'bar'},h('label',{class:'lab',for:'in-dev',text:'Scheda'}),sel,h('label',{class:'lab',for:'in-first',text:'dal canale'}),first,h('label',{class:'lab',for:'in-n',text:'quanti'}),n,onBtn));
+    In.status=h('p',{role:'status',class:'note'}); box.append(In.status);
+    const N=st.open?st.inN:c.n;
+    const grid=h('div',{class:'in-grid'}); In.bars=[];
+    for(let i=0;i<N&&i<32;i++){
+      const ch=c.ch[i];
+      const bar=h('span',{class:'in-bar',dataset:{z:'low'}}), db=h('span',{class:'in-db',text:'—'});
+      In.bars.push({bar:bar,db:db});
+      const role=h('select',{class:'in-role','aria-label':'Ruolo del canale '+(c.first+i+1),onchange:e=>{ const all=c.ch.slice(); all[i]=Object.assign({},all[i],{role:e.target.value}); inSet({ch:all}); }},
+        [['voce','Voce'],['pastore','Pastore'],['mix','Mix completo'],['altro','Altro']].map(x=>h('option',{value:x[0],text:x[1]})));
+      role.value=ch.role;
+      grid.append(h('div',{class:'in-row'+(st.open?'':' is-off')},
+        h('span',{class:'in-n',text:String(c.first+i+1).padStart(2,'0')}),
+        h('input',{type:'text',class:'in-name',value:ch.label,maxlength:40,'aria-label':'Nome del canale '+(c.first+i+1),onchange:e=>{ const all=c.ch.slice(); all[i]=Object.assign({},all[i],{label:e.target.value.trim()||('Canale '+(c.first+i+1))}); inSet({ch:all}); }}),
+        role,bar,db,
+        h('label',{class:'chk',title:'Registra questo canale'},h('input',{type:'checkbox',checked:ch.rec,disabled:rec.on,'aria-label':'Registra il canale '+(c.first+i+1),onchange:e=>{ const all=c.ch.slice(); all[i]=Object.assign({},all[i],{rec:e.target.checked}); inSet({ch:all}); }}),'reg.')));
+    }
+    box.append(grid);
+    In.recBtn=h('button',{class:'btn'+(rec.on?' btn--live':' btn--cue'),type:'button',id:'in-rec',disabled:!st.open,text:rec.on?'■ Ferma la registrazione':'● Registra per prove',onclick:e=>{
+      const b=e.currentTarget; b.disabled=true;
+      In.el.inRec(!rec.on).then(r=>{ if(r){ In.v=r; if(!r.ok&&r.err) toast(r.err); else if(!rec.on) toast('Registrazione iniziata'); else toast('Registrazione salvata'); } renderIn(); });
+    }});
+    In.recInfo=h('span',{class:'note',role:'status'});
+    box.append(h('div',{class:'bar'},In.recBtn,In.recInfo,
+      h('button',{class:'btn btn--sm',type:'button',text:'Apri la cartella',onclick:()=>In.el.inFolder(rec.on||rec.last?'ultima':'')})));
+    box.append(h('p',{class:'note',text:'Ogni canale scelto va in un file a parte (16 kHz, circa 115 MB per ora). Proietta annota anche cosa va in onda durante la registrazione, così le prove del suggeritore dei canti si possono confrontare con la proiezione vera. Le registrazioni restano in dati\\registrazioni.'}));
+    renderInStatus(); drawLev();
+  }
+  function renderInStatus(){
+    const v=In.v; if(!v||!In.status||!In.status.isConnected) return;
+    const st=v.state, c=v.cfg, rec=v.rec||{};
+    In.status.className=st.err?'err':'note';
+    In.status.textContent=st.err?st.err:!c.on?'L’ascolto è spento.':st.open?('In ascolto: canali '+(c.first+1)+'–'+(c.first+st.inN)+', '+st.rate+' Hz'+(st.inMax?' (la scheda ne ha '+st.inMax+')':'')+'.'):'Apro la scheda…';
+    if(In.recInfo&&In.recInfo.isConnected){
+      In.recInfo.textContent=rec.on?('Registro da '+fmtHMS(rec.seconds)+' · '+Math.round((rec.bytes||0)/1048576)+' MB'+(rec.free?' · liberi '+(rec.free/1073741824).toFixed(1).replace('.',',')+' GB':'')):
+        rec.err?rec.err:rec.last?'Ultima registrazione salvata.':'';
+      if(In.recBtn){ In.recBtn.textContent=rec.on?'■ Ferma la registrazione':'● Registra per prove'; In.recBtn.className='btn'+(rec.on?' btn--live':' btn--cue'); In.recBtn.disabled=!st.open; }
+    }
   }
 
   /* --- strumenti: aspetto del testo --- */

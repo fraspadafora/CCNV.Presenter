@@ -9,7 +9,7 @@ const { WebSocketServer } = require('ws');
 const pco = require('./pco');
 const cover = require('./cover');
 
-const VERSION = '0.9.3';
+const VERSION = '0.10';
 const KV_KEYS = ['lib', 'pl', 'theme', 'bibs', 'bibCur', 'bgs', 'ui', 'cats', 'mcat', 'yt', 'logo', 'mvol', 'bguse'];
 const KINDS = {
   video: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi'],
@@ -333,6 +333,7 @@ function start(opts) {
           if (!c.local || c.view !== 'regia') return;
           lastOut = m.out; lastOutAt = Date.now();
           let st = null;
+          if (opts.onOut) { try { opts.onOut(st = stato()); } catch (e) {} }
           clients.forEach(o => {
             if (o === c || !o.view) return;
             if (o.view === 'stato') tell(o, { t: 'stato', stato: st || (st = stato()) });
@@ -354,7 +355,7 @@ function start(opts) {
     server.on('error', e => { if (e.code === 'EADDRINUSE' && tries++ < 10 && !opts.strictPort) { port++; server.listen(port, opts.host || '0.0.0.0'); } else reject(e); });
     server.on('listening', () => {
       log('Proietta', VERSION, 'in ascolto sulla porta', port, 'dati in', dataDir);
-      resolve({ port: port, version: VERSION, urls: () => lanUrls(port), log: log, close: () => { clearInterval(beat); clients.forEach(c => { try { c.ws.terminate(); } catch (e) {} }); server.close(); } });
+      resolve({ port: port, version: VERSION, urls: () => lanUrls(port), log: log, stato: () => stato(), close: () => { clearInterval(beat); clients.forEach(c => { try { c.ws.terminate(); } catch (e) {} }); server.close(); } });
     });
     server.listen(port, opts.host || '0.0.0.0');
   });
