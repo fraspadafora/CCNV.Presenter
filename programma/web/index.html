@@ -586,6 +586,15 @@ S.mvol=store.get('mvol',{})||{};
 S.library.forEach((x,i)=>{ if(!x.added) x.added=i+1; });
 S.yts.forEach((x,i)=>{ if(!x.added) x.added=i+1; });
 const saveMvol=()=>store.set('mvol',S.mvol);
+/* uso degli sfondi: punteggio che dimezza ogni 60 giorni, così contano di più gli usi recenti */
+S.bgUse=store.get('bguse',{})||{};
+const BG_HALF=60*86400000;
+const bgScore=id=>{ const u=S.bgUse[id]; return u?u.s*Math.pow(0.5,(Date.now()-u.t)/BG_HALF):0; };
+function noteBgUse(id){
+  const now=Date.now(); S.bgUse[id]={s:bgScore(id)+1,t:now};
+  Object.keys(S.bgUse).forEach(k=>{ if(!S.bgs.some(b=>b.id===k)) delete S.bgUse[k]; });
+  store.set('bguse',S.bgUse);
+}
 let uiSaveT=0;
 function saveUiSoon(){ clearTimeout(uiSaveT); uiSaveT=setTimeout(()=>store.set('ui',S.ui),400); }
 const clamp01=x=>Math.max(0,Math.min(1,+x||0));
@@ -2798,17 +2807,25 @@ function mountRegia(root){
 
   /* --- strumenti: sfondi --- */
   function panelBgs(p){
-    const tiles=h('div',{class:'tiles'});
-    S.bgs.forEach(b=>{
-      tiles.append(h('div',{class:'tile-w'},
-        h('button',{class:'tile',dataset:{bg:b.id},onclick:()=>{ S.out.bg=b; pushOut(); }},
+    const tile=b=>h('div',{class:'tile-w'},
+        h('button',{class:'tile',dataset:{bg:b.id},onclick:()=>{ S.out.bg=b; noteBgUse(b.id); pushOut(); }},
           h('span',{class:'sw'},bgNode(b,true)),h('span',{class:'nm',text:b.name})),
         b.custom?h('button',{class:'ic tile-x',type:'button',title:'Togli dagli sfondi','aria-label':'Togli '+b.name+' dagli sfondi',text:'×',onclick:()=>{
           S.bgs=S.bgs.filter(x=>x!==b); saveBgs();
           if(S.out.bg&&S.out.bg.id===b.id){ S.out.bg=null; pushOut(); }
           renderDock();
-        }}):null));
-    });
+        }}):null);
+    /* prima fila: i più usati (quanti ne stanno in una riga); sotto tutti gli altri nell'ordine solito */
+    const top=h('div',{class:'tiles'}), tiles=h('div',{class:'tiles'});
+    const used=S.bgs.filter(b=>bgScore(b.id)>0.05).sort((a,b)=>bgScore(b.id)-bgScore(a.id));
+    const topH=h('h3',{class:'out-h',text:'Più usati'}), allH=h('h3',{class:'out-h',text:'Tutti gli altri'});
+    p.append(topH,top,allH,tiles);
+    const cols=Math.max(1,getComputedStyle(tiles).gridTemplateColumns.split(' ').filter(Boolean).length);
+    const first=used.slice(0,cols), ids=new Set(first.map(b=>b.id));
+    first.forEach(b=>top.append(tile(b)));
+    S.bgs.filter(b=>!ids.has(b.id)).forEach(b=>tiles.append(tile(b)));
+    if(!first.length){ topH.remove(); top.remove(); allH.remove(); }
+    R.bgCols=cols;
     tiles.append(h('label',{class:'tile tile--add'},h('span',{text:'+ Aggiungi immagine o video'}),
       h('input',{class:'vh',id:'bg-file',type:'file',accept:'image/*,video/*',multiple:true,onchange:e=>{
         Promise.all(Array.prototype.map.call(e.target.files,f=>addMedia(f,null,['image','video']))).then(ms=>{
@@ -2817,8 +2834,18 @@ function mountRegia(root){
         });
         e.target.value='';
       }})));
-    p.append(tiles,h('p',{class:'note',text:'Lo sfondo resta in onda mentre cambi le slide. I video di sfondo girano in continuo e senza audio.'}));
+    p.append(h('p',{class:'note',text:'Lo sfondo resta in onda mentre cambi le slide. I video di sfondo girano in continuo e senza audio. In alto trovi quelli che usi più spesso.'}));
     markBg();
+    /* se il riquadro cambia larghezza, la prima fila si ricalcola */
+    if(window.ResizeObserver){
+      if(R.bgRO) R.bgRO.disconnect();
+      R.bgRO=new ResizeObserver(()=>{
+        if(!tiles.isConnected){ R.bgRO.disconnect(); return; }
+        const c=Math.max(1,getComputedStyle(tiles).gridTemplateColumns.split(' ').filter(Boolean).length);
+        if(c!==R.bgCols&&S.dockTab==='sfondi') requestAnimationFrame(()=>{ if(tiles.isConnected) renderDock(); });
+      });
+      R.bgRO.observe(tiles);
+    }
   }
   function markBg(){ const id=S.out.bg?S.out.bg.id:''; R.panel.querySelectorAll('.tile[data-bg]').forEach(t=>t.classList.toggle('is-cur',t.dataset.bg===id)); }
 

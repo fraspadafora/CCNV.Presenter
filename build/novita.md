@@ -1,2 +1,3 @@
-**Correzioni**
-- Scheda Logo: l'anteprima del logo ora resta sempre dentro il suo riquadro. Prima alcune immagini (per esempio gli SVG o i PNG molto alti) uscivano dal riquadro e coprivano i pulsanti «Cambia immagine» e «Togli il logo».
+**Novità**
+- Scheda Sfondi: nella prima fila, «Più usati», ci sono gli sfondi che mandi in onda più spesso; sotto, «Tutti gli altri» nell'ordine di sempre. Contano di più gli usi recenti, così uno sfondo usato tanto solo a Natale col tempo torna giù.
+- L'ordine si aggiorna quando riapri la scheda, non mentre clicchi, così gli sfondi non si spostano sotto il mouse. La prima fila si adatta alla larghezza del riquadro.
