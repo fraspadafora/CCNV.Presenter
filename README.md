@@ -4,12 +4,13 @@ Programma di proiezione per il culto, pensato per sostituire ProPresenter con le
 
 - Testi dei canti (di solito tutto il testo in una slide, anche su due colonne) e presentazioni di testo, con font, sfondi immagine e video, logo della chiesa.
 - Versetti biblici: inclusa la Riveduta (Luzzi); altre versioni si caricano da file (Zefania, OSIS, USFX, JSON, testo). Hanno un allineamento proprio, separato da quello dei canti (di serie a sinistra).
-- Video, audio e YouTube in scaletta e in libreria, con anteprima (fotogramma del video, immagine, copertina dell’audio) e nome modificabile.
-- Uscita audio su qualsiasi scheda, anche Dante Virtual Soundcard in ASIO (solo Windows), con barre del livello.
+- Video, audio e YouTube in scaletta e in libreria, con anteprima (fotogramma del video, immagine, copertina dell’audio), nome modificabile e volume proprio per ogni file.
+- Libreria ordinabile in ogni categoria: per nome, data di aggiunta, durata, tipo o dimensione.
+- Uscita audio su qualsiasi scheda, anche Dante Virtual Soundcard in ASIO (solo Windows), con barre del livello e volume d’uscita generale con tasto Muto (vale anche per NDI).
 - Uscita NDI per la regia: schermo intero e solo testo con trasparenza, con l'audio dei video (serve NDI Tools sul computer).
 - Stato di cosa è in onda, leggibile in rete dal programma di regia (vedi `docs/integrazione-regia.md`).
 - Schermo intero e solo testo come pagine web per vMix su un altro computer (`http://IP-del-computer:4680/#uscita` e `/#testo`), più una vista palco (`/#palco`).
-- Scalette e canti da Planning Center, con allineamento della libreria.
+- Scalette e canti da Planning Center, con allineamento della libreria e pulsante «⟳ Aggiorna» nella scaletta collegata.
 
 ## Scaricare e installare
 

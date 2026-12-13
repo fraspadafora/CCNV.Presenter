@@ -9,8 +9,8 @@ const { WebSocketServer } = require('ws');
 const pco = require('./pco');
 const cover = require('./cover');
 
-const VERSION = '0.7.3';
-const KV_KEYS = ['lib', 'pl', 'theme', 'bibs', 'bibCur', 'bgs', 'ui', 'cats', 'mcat', 'yt', 'logo'];
+const VERSION = '0.8';
+const KV_KEYS = ['lib', 'pl', 'theme', 'bibs', 'bibCur', 'bgs', 'ui', 'cats', 'mcat', 'yt', 'logo', 'mvol'];
 const KINDS = {
   video: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi'],
   audio: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'flac', 'wma', 'aiff', 'aif'],
@@ -50,8 +50,12 @@ function start(opts) {
   let lastOut = null, lastOutAt = 0;
 
   function mediaView(m) {
-    return { id: m.id, name: m.name, kind: m.kind, url: '/media/' + m.id + '/' + encodeURIComponent(m.name + '.' + ext(m.path)), missing: !fs.existsSync(m.path),
-      thumb: m.thumb ? '/anteprima/' + m.id + '?v=' + (m.thumbV || 0) : null };
+    let st = null; try { st = fs.statSync(m.path); } catch (e) {}
+    return { id: m.id, name: m.name, kind: m.kind, url: '/media/' + m.id + '/' + encodeURIComponent(m.name + '.' + ext(m.path)), missing: !st,
+      thumb: m.thumb ? '/anteprima/' + m.id + '?v=' + (m.thumbV || 0) : null,
+      size: st ? st.size : 0,
+      /* data di aggiunta: registrata dalla 0.8; per i file più vecchi vale la data del file */
+      added: m.added || (st ? Math.round(st.birthtimeMs || st.mtimeMs) : 0) };
   }
   /* anteprime della libreria: immagini e video le crea la pagina, gli audio usano la copertina incorporata */
   function dropThumb(m) {
@@ -143,7 +147,7 @@ function start(opts) {
     if (!kind || (wantKinds && wantKinds.length && wantKinds.indexOf(kind) < 0)) return null;
     const same = !replaceId && media.find(x => x.path === file);
     if (same) return mediaView(same);                       // lo stesso file aggiunto due volte resta una voce sola
-    const m = { id: replaceId || uid(), name: (name || path.basename(file)).replace(/\.[^.]+$/, ''), kind: kind, path: file };
+    const m = { id: replaceId || uid(), name: (name || path.basename(file)).replace(/\.[^.]+$/, ''), kind: kind, path: file, added: (replaceId && (media.find(x => x.id === replaceId) || {}).added) || Date.now() };
     const i = media.findIndex(x => x.id === m.id);
     if (i >= 0) { dropThumb(media[i]); media[i] = m; } else media.push(m);
     audioCover(m);
