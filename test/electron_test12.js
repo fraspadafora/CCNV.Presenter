@@ -14,9 +14,11 @@ module.exports = function (t) {
       R.pill = await js("(document.querySelector('.pill.sgp')||{}).textContent");
       // registrazione automatica: finestra adesso
       const d = new Date(), p = n => String(n).padStart(2, '0'), hm = m => { const x = new Date(Date.now() + m * 60000); return p(x.getHours()) + ':' + p(x.getMinutes()); };
-      await js("window.proietta.inSet({auto:{on:true,day:" + d.getDay() + ",start:'" + hm(-1) + "',end:'" + hm(3) + "'}})"); await wait(500);
+      const oggi = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+      await js("window.proietta.inProg({data:'" + oggi + "',dalle:'" + hm(-1) + "',alle:'" + hm(3) + "'})"); await wait(500);
       await t.autoTick(); await wait(1000);
       R.auto = { on: !!t.inp.rec.on, auto: !!t.inp.rec.auto };
+      R.progInCorso = await js("(document.querySelector('#in-prog')||{}).textContent");
       R.recInfo = await js("document.querySelector('.in-box .bar .note[role=status]') ? document.querySelector('.in-box .bar .note[role=status]').textContent : ''");
       // aspetto la proposta
       let ok = false;
@@ -32,9 +34,10 @@ module.exports = function (t) {
         evidenziata: await js("[...document.querySelectorAll('.row.sg-row')].map(r=>r.innerText.replace(/\\n/g,' '))") };
       const sc2 = await wc.capturePage(); fs.writeFileSync(process.env.T_SHOT2, sc2.toPNG());
       // fine della finestra automatica
-      await js("window.proietta.inSet({auto:{on:true,day:" + d.getDay() + ",start:'" + hm(-3) + "',end:'" + hm(-1) + "'}})"); await wait(500);
+      await js("window.proietta.inProg({data:'" + oggi + "',dalle:'" + hm(-3) + "',alle:'" + hm(-1) + "'})"); await wait(500);
       await t.autoTick(); await wait(1000);
-      R.autoFine = { on: !!t.inp.rec.on, last: t.inp.rec.last };
+      R.autoFine = { on: !!t.inp.rec.on, last: t.inp.rec.last, file: JSON.parse(fs.readFileSync(path.join(process.env.PROIETTA_HOME, 'dati', 'registrazione-programmata.json'), 'utf8')) };
+      R.progUI = await js("[...document.querySelectorAll('.in-auto, .in-auto + .note')].map(x=>x.innerText).join(' | ')");
       await js("document.querySelector('#sg-on').click()"); await wait(1500);
       R.spento = { pill: await js("!!document.querySelector('.pill.sgp')"), fascia: await js("document.querySelector('.sg').hidden") };
     } catch (e) { R.errore = String(e && e.stack || e); }

@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('proietta', {
   inFolder: which => ipcRenderer.invoke('in:folder', which),
   onIn: cb => { ipcRenderer.on('in:state', (e, s) => { try { cb(s); } catch (_) {} }); },
   onInLev: cb => { ipcRenderer.on('in:lev', (e, s) => { try { cb(s); } catch (_) {} }); },
+  inProg: p => ipcRenderer.invoke('in:prog', p || null),
   sgState: () => ipcRenderer.invoke('sg:state'),
   sgSet: on => ipcRenderer.invoke('sg:set', !!on),
   sgReject: id => ipcRenderer.invoke('sg:reject', String(id)),

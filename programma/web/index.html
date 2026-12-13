@@ -3254,13 +3254,21 @@ function mountRegia(root){
     In.recInfo=h('span',{class:'note',role:'status'});
     box.append(h('div',{class:'bar'},In.recBtn,In.recInfo,
       h('button',{class:'btn btn--sm',type:'button',text:'Apri la cartella',onclick:()=>In.el.inFolder(rec.on||rec.last?'ultima':'')})));
-    const a=c.auto||{on:false,day:0,start:'09:45',end:'12:45'}, setA=k=>inSet({auto:Object.assign({},a,k)});
-    box.append(h('div',{class:'bar in-auto'},
-      h('label',{class:'chk'},h('input',{type:'checkbox',id:'in-auto',checked:a.on,onchange:e=>setA({on:e.target.checked})}),'Registra in automatico ogni'),
-      h('select',{id:'in-auto-day','aria-label':'Giorno',onchange:e=>setA({day:+e.target.value})},...['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'].map((d,i)=>h('option',{value:i,selected:i===a.day,text:d}))),
-      h('span',{class:'note',text:'dalle'}),h('input',{type:'time',id:'in-auto-start',value:a.start,onchange:e=>e.target.value&&setA({start:e.target.value})}),
-      h('span',{class:'note',text:'alle'}),h('input',{type:'time',id:'in-auto-end',value:a.end,onchange:e=>e.target.value&&setA({end:e.target.value})})));
-    box.append(h('p',{class:'note',text:'Proietta deve essere aperto: all’ora indicata accende l’ascolto e la registrazione da solo, e li ferma alla fine. Se la fermi a mano, quel giorno non riparte. Ogni 30 secondi scrive lo stato in dati\\registrazioni\\stato.json, così si può controllare a distanza che l’audio arrivi.'}));
+    const pg=v.prog, pgOn=!!(pg&&(pg.stato==='in attesa'||pg.stato==='in corso'));
+    const giorno=d=>{ try{ return new Date(d+'T12:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'}); }catch(e){ return d; } };
+    if(pgOn){
+      box.append(h('div',{class:'bar in-auto'},
+        h('span',{class:'note',id:'in-prog',text:(pg.stato==='in corso'?'Registrazione programmata in corso: ':'Registrazione programmata (una volta sola): ')+giorno(pg.data)+' dalle '+pg.dalle+' alle '+pg.alle+'.'}),
+        h('button',{class:'btn btn--sm',type:'button',id:'in-prog-no',text:'Annulla',onclick:()=>In.el.inProg(null).then(r=>{ if(r){ In.v=r; renderIn(); } })})));
+    } else {
+      const nx=new Date(); nx.setDate(nx.getDate()+((7-nx.getDay())%7||7));
+      const dv=h('input',{type:'date',id:'in-prog-data',value:nx.getFullYear()+'-'+String(nx.getMonth()+1).padStart(2,'0')+'-'+String(nx.getDate()).padStart(2,'0')});
+      const d1=h('input',{type:'time',id:'in-prog-dalle',value:'09:45'}), d2=h('input',{type:'time',id:'in-prog-alle',value:'12:45'});
+      box.append(h('div',{class:'bar in-auto'},h('span',{class:'note',text:'Programma una registrazione (una volta sola): il'}),dv,h('span',{class:'note',text:'dalle'}),d1,h('span',{class:'note',text:'alle'}),d2,
+        h('button',{class:'btn btn--sm',type:'button',id:'in-prog-ok',text:'Programma',onclick:()=>In.el.inProg({data:dv.value,dalle:d1.value,alle:d2.value}).then(r=>{ if(r){ In.v=r; if(!(r.prog&&r.prog.stato==='in attesa')) toast('Controlla data e orari'); renderIn(); } })})));
+      if(pg&&pg.stato) box.append(h('p',{class:'note',text:'Ultima registrazione programmata: '+giorno(pg.data)+' — '+({fatta:'fatta',saltata:'non è partita',annullata:'annullata'}[pg.stato]||pg.stato)+'.'}));
+    }
+    box.append(h('p',{class:'note',text:'Proietta deve essere aperto: all’ora indicata accende l’ascolto e la registrazione da solo e li ferma alla fine; poi la programmazione si chiude e non si ripete. Se la fermi a mano non riparte. Ogni 30 secondi Proietta scrive lo stato in dati\\registrazioni\\stato.json, così si può controllare a distanza che l’audio arrivi.'}));
     box.append(h('p',{class:'note',text:'Ogni canale scelto va in un file a parte (16 kHz, circa 115 MB per ora). Proietta annota anche cosa va in onda durante la registrazione, così le prove del suggeritore dei canti si possono confrontare con la proiezione vera. Le registrazioni restano in dati\\registrazioni.'}));
     renderInStatus(); drawLev();
   }

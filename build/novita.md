@@ -1,7 +1,7 @@
 **Novità**
 - Suggeritore delle canzoni (Strumenti → Ingressi Dante → «Accendi il suggeritore»): ascolta le voci da Dante e, quando riconosce un canto della libreria, mostra una fascia gialla in cima alle slide con il titolo e il pulsante «Apri le slide» (tasto S). Se il canto non è in scaletta, «Apri e aggiungi alla scaletta». Non manda mai niente in onda. Il canto riconosciuto è evidenziato anche nella scaletta; in alto compare «Suggeritore · ascolto», oppure «in pausa (predica)» quando parla il pastore. Si spegne con lo stesso pulsante.
 - Il riconoscimento lavora sul computer, senza internet durante il culto. La prima volta prepara il modello (60 MB): lo prende dalla cartella Download se c'è già, altrimenti lo scarica.
-- Registrazione automatica: di serie ogni domenica dalle 9:45 alle 12:45 Proietta accende l'ascolto e registra da solo (giorno e orari si cambiano nella scheda). Se la fermi a mano, quel giorno non riparte.
+- Registrazione programmata, una volta sola: in Strumenti → Ingressi Dante scegli data e orari; a quell'ora Proietta accende l'ascolto e registra da solo, alla fine si ferma e la programmazione si chiude senza ripetersi. Se la fermi a mano non riparte.
 - Ogni 30 secondi Proietta scrive lo stato dell'ingresso e della registrazione (con i livelli di ogni canale) in dati\registrazioni\stato.json, per il controllo a distanza.
 
 **Dalla 0.10.1 e 0.10.2**
