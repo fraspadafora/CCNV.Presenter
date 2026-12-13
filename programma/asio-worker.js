@@ -109,6 +109,37 @@ class Wav {                               // WAV mono 16 bit che resta leggibile
   close() { try { this.patch(); } catch (e) {} try { fs.closeSync(this.fd); } catch (e) {} }
 }
 const inp = { n: 0, peak: null, sq: null, cnt: 0, clip: null, lastPost: 0 };
+/* suggeritore: gli ultimi 32 s a 16 kHz dei canali scelti (di norma le voci), un anello per canale */
+let sg = null;   // { chans:[{i, down, ring:Float32Array, w}] }
+const SG_LEN = OUT_RATE * 32;
+function sgSet(chans) {
+  const I = inInfo();
+  if (!I || !Array.isArray(chans) || !chans.length) { sg = null; return { ok: true, on: false }; }
+  sg = { rate: I.rate, chans: chans.filter(i => i >= 0 && i < I.inN).map(i => ({ i: i, down: new Down(I.rate), ring: new Float32Array(SG_LEN), w: 0 })) };
+  if (!sg.chans.length) sg = null;
+  return { ok: true, on: !!sg };
+}
+function sgPush(f, frames, nch, base) {
+  for (const ch of sg.chans) {
+    const c = ch.i - base;
+    if (c < 0 || c >= nch) continue;
+    for (let i = 0; i < frames; i++) { const y = ch.down.add(f[i * nch + c]); if (y !== null) { ch.ring[ch.w % SG_LEN] = y; ch.w++; } }
+  }
+}
+/* somma dei canali degli ultimi sec secondi, portata a un livello comodo per il riconoscimento */
+function sgGrab(sec) {
+  if (!sg) return { ok: false, err: 'nessun canale' };
+  const n = Math.min(SG_LEN, Math.round((sec || 30) * OUT_RATE)), out = new Float32Array(n);
+  let have = n;
+  for (const ch of sg.chans) {
+    have = Math.min(have, ch.w);
+    for (let k = 0; k < n; k++) { const j = ch.w - n + k; if (j >= 0) out[k] += ch.ring[j % SG_LEN]; }
+  }
+  let pk = 0; for (let k = 0; k < n; k++) { const a = Math.abs(out[k]); if (a > pk) pk = a; }
+  const g = pk > 0.0005 ? Math.min(0.9 / pk, 30) : 1, pcm = new Int16Array(n);
+  for (let k = 0; k < n; k++) { const v = Math.max(-1, Math.min(1, out[k] * g)); pcm[k] = v < 0 ? v * 32768 : v * 32767; }
+  return { ok: true, pcm: pcm, seconds: have / OUT_RATE, peak: pk };
+}
 let rec = null;   // { dir, chans:[{i, wav, down, buf:Int16Array, k}], t0, frames, rate, err, lastPatch, lastDisk }
 
 function onInput(data) { if (dev && dev.inN) onInputPart(data, 0, dev.inN, dev.inN); }
@@ -132,6 +163,7 @@ function onInputPart(data, base, nch, N) {
   }
   for (let c = 0; c < nch; c++) inp.n[base + c] += frames;
   if (rec) recPush(f, frames, nch, base);
+  if (sg) sgPush(f, frames, nch, base);
   const now = Date.now();
   if (now - inp.lastPost >= 100) {
     const peak = Array.from(inp.peak, x => +x.toFixed(4)), rms = Array.from(inp.sq, (x, k) => +Math.sqrt(inp.n[k] ? x / inp.n[k] : 0).toFixed(4)), clip = Array.from(inp.clip);
@@ -336,7 +368,17 @@ function capClose() {
   if (!cap) return;
   const c = cap; cap = null;
   if (rec) recStop();
+  sg = null;
   c.parts.forEach(p => { if (p.timer) clearInterval(p.timer); if (p.rt) { try { p.rt.stop(); } catch (e) {} try { p.rt.closeStream(); } catch (e) {} } });
+}
+/* per le prove: un file WAV mono a 16 kHz con un culto vero, che il canale 1 finto fa "cantare" */
+let fakeV;
+function fakeVoice() {
+  if (fakeV !== undefined) return fakeV;
+  fakeV = null;
+  if (!workerData.fakeVoice) return null;
+  try { const b = fs.readFileSync(workerData.fakeVoice); const i16 = new Int16Array(b.buffer, b.byteOffset + 44, (b.length - 44) >> 1); fakeV = Float32Array.from(i16, x => x / 32768); } catch (e) {}
+  return fakeV;
 }
 function capOpen(cfg) {
   capClose();
@@ -363,7 +405,11 @@ function capOpen(cfg) {
         while (part.pos + fsz <= due) {
           for (let i = 0; i < fsz; i++) {
             const tt = (part.pos + i) / 48000;
-            for (let k = 0; k < n; k++) { const cc = b + k, on = Math.floor(tt / (1 + cc * 0.5)) % 2 === 0; buf[i * n + k] = on ? (0.05 + 0.1 * cc) * Math.sin(2 * Math.PI * 220 * (cc + 1) * tt) : 0; }
+            for (let k = 0; k < n; k++) {
+              const cc = b + k, on = Math.floor(tt / (1 + cc * 0.5)) % 2 === 0;
+              if (fakeVoice()) { const v = fakeVoice(), j = Math.floor((tt + (workerData.fakeVoiceAt || 0)) * 16000), x = j < v.length ? v[j] : 0; buf[i * n + k] = cc < 4 ? x : cc === 6 || cc === 7 ? x * 0.5 : 0; continue; }
+              buf[i * n + k] = on ? (0.05 + 0.1 * cc) * Math.sin(2 * Math.PI * 220 * (cc + 1) * tt) : 0;
+            }
           }
           part.pos += fsz; onInputPart(buf, b, n, total);
         }
@@ -401,6 +447,7 @@ function capOpen(cfg) {
 function closeDev() {
   if (!dev) return;
   const d = dev; dev = null;
+  if (d.inN) sg = null;
   if (d.fake) clearInterval(d.timer);
   else { try { d.rt.stop(); } catch (e) {} try { d.rt.closeStream(); } catch (e) {} }
   sources.forEach(s => { s.play = false; s.r = s.w; });
@@ -460,6 +507,8 @@ parentPort.on('message', m => {
     }
   }
   else if (m.t === 'rec') r = m.on ? recStart(m) : recStop();
+  else if (m.t === 'sugg') r = sgSet(m.chans);
+  else if (m.t === 'sgrab') r = sgGrab(m.sec);
   else if (m.t === 'dump') r = dumpFake(m.file || workerData.wav);
   else r = { ok: false, err: 'richiesta sconosciuta' };
   post(Object.assign({ id: m.id }, r));

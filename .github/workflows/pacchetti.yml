@@ -13,10 +13,43 @@ on:
 permissions:
   contents: write
 jobs:
+  # il motore di riconoscimento del suggeritore (whisper.cpp), compilato per Windows da una versione fissata
+  whisper:
+    runs-on: windows-latest
+    steps:
+      - name: Scarica whisper.cpp
+        shell: bash
+        run: |
+          git clone --filter=blob:none https://github.com/ggml-org/whisper.cpp w
+          git -C w checkout c331e9ca30b539cb5104150cabd654b6d6cd011c
+      - name: Compila whisper-cli.exe (un solo file, senza librerie esterne)
+        shell: bash
+        run: |
+          cmake -S w -B b -DBUILD_SHARED_LIBS=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
+            -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_OPENMP=OFF \
+            -DWHISPER_BUILD_TESTS=OFF -DWHISPER_SDL2=OFF
+          cmake --build b --config Release -j 4 --target whisper-cli
+          mkdir out && cp b/bin/Release/whisper-cli.exe out/
+          ls -la out
+      - name: Prova veloce
+        shell: bash
+        run: |
+          ./out/whisper-cli.exe --help > help.txt 2>&1 || true
+          head -5 help.txt
+          grep -q -- '--model' help.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whisper-win32-x64
+          path: out/whisper-cli.exe
   pacchetti:
+    needs: whisper
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: whisper-win32-x64
+          path: programma/whisper/win32-x64
       - uses: actions/setup-node@v4
         with:
           node-version: 20

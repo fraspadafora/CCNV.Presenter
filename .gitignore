@@ -9,3 +9,5 @@ stage/
 .DS_Store
 Thumbs.db
 build/package-lock.json
+# motore del suggeritore: lo compila l'automazione dei pacchetti
+programma/whisper/

@@ -6,6 +6,7 @@ const fs = require('fs');
 const { Worker } = require('worker_threads');
 const server = require('./server');
 const updater = require('./aggiorna');
+const suggeritore = require('./suggeritore');
 
 function start(cfg) {
   const preload = path.join(cfg.codeDir, 'preload.js');
@@ -76,8 +77,8 @@ function start(cfg) {
       if (m && m.id && asio.wait.has(m.id)) { const f = asio.wait.get(m.id); asio.wait.delete(m.id); f(m); return; }
       if (!m) return;
       if (m.t === 'stats') { asio.stats = m; return; }
-      if (m.t === 'inlev') { if (regia && !regia.isDestroyed()) regia.webContents.send('in:lev', m); return; }
-      if (m.t === 'recst') { inp.rec = Object.assign({}, m.rec, { started: inp.rec && inp.rec.started }); inBroadcast(); return; }
+      if (m.t === 'inlev') { if (regia && !regia.isDestroyed()) regia.webContents.send('in:lev', m); levTrack(m); sugg.levels(m); return; }
+      if (m.t === 'recst') { inp.rec = Object.assign({}, m.rec, { started: inp.rec && inp.rec.started, auto: inp.rec && inp.rec.auto }); inBroadcast(); return; }
       if (m.t === 'log') { alog(m.msg); return; }
       if (m.t === 'error') { alog('errore:', m.msg, m.raw || ''); asio.state.err = m.msg; asioBroadcast(); }
     });
@@ -271,12 +272,14 @@ function start(cfg) {
   const IN_LABELS = ['Voce 1', 'Voce 2', 'Voce 3', 'Voce 4', 'Pastore 1', 'Pastore 2', 'Streaming Sx', 'Streaming Dx'];
   const IN_ROLES = ['voce', 'voce', 'voce', 'voce', 'pastore', 'pastore', 'mix', 'mix'];
   function inDefaults() {
-    return { on: false, api: 'asio', name: '', parts: [], first: 0, n: 8,
+    return { on: false, api: 'asio', name: '', parts: [], first: 0, n: 8, auto: { on: true, day: 0, start: '09:45', end: '12:45' },
       ch: Array.from({ length: 32 }, (_, i) => ({ label: IN_LABELS[i] || 'Canale ' + (i + 1), role: IN_ROLES[i] || 'altro', rec: i < 8 })) };
   }
   function inClean(c) {
     const d = inDefaults(), o = Object.assign({}, d, c || {});
     o.on = !!o.on; o.name = String(o.name || ''); o.api = o.api === 'wasapi' ? 'wasapi' : 'asio';
+    const hm = (x, d) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(x)) ? String(x) : d), a = Object.assign({}, d.auto, (c && c.auto) || {});
+    o.auto = { on: !!a.on, day: Math.max(0, Math.min(6, a.day | 0)), start: hm(a.start, d.auto.start), end: hm(a.end, d.auto.end) };
     o.parts = Array.isArray(o.parts) ? o.parts.map(String).slice(0, 32) : []; o.first = Math.max(0, Math.min(63, o.first | 0)); o.n = Math.max(1, Math.min(32, o.n | 0 || 8));
     o.ch = d.ch.map((x, i) => {
       const y = (c && Array.isArray(c.ch) && c.ch[i]) || {};
@@ -296,6 +299,7 @@ function start(cfg) {
     else if (r.ok) { Object.assign(inp.state, { open: true, rate: r.rate || 0, inN: r.inN || 0, inMax: r.inMax || 0, err: '' }); if (!r.same) alog('ingresso aperto (' + (c.api === 'wasapi' ? 'Windows' : 'ASIO') + '):', c.name, 'canali', c.first + 1, '-', c.first + (r.inN || 0), r.rate, 'Hz'); }
     else { Object.assign(inp.state, { open: false, err: r.err || 'L’ingresso non si apre.' }); alog('ingresso non si apre (' + c.api + '):', c.name, r.err || '', r.raw || ''); }
     if (inp.rec.on && !inp.state.open) inp.rec = { on: false };
+    sugg.inputChanged();
     inBroadcast();
     return inView();
   }
@@ -310,7 +314,7 @@ function start(cfg) {
       sezione: (st.testo && st.testo.sezione) || null, media: m.nome || null, inRiproduzione: !!m.inRiproduzione };
     try { fs.appendFileSync(D.file, JSON.stringify(row) + '\n'); } catch (e) {}
   }
-  async function inRec(on) {
+  async function inRec(on, auto) {
     if (!on) {
       const r = await asioCall({ t: 'rec', on: false });
       if (inp.diary) alog('registrazione fermata:', inp.diary.dir, Math.round(r.seconds || 0), 's');
@@ -327,7 +331,8 @@ function start(cfg) {
     try { fs.writeFileSync(path.join(dir, 'info.json'), JSON.stringify(info, null, 2)); } catch (e) {}
     inp.diary = { dir: dir, file: path.join(dir, 'proiezione.jsonl'), t0: Date.now(), key: null };
     try { diaryLine(srv.stato()); } catch (e) {}
-    inp.rec = { on: true, dir: dir, seconds: 0, bytes: 0, started: Date.now() };
+    inp.rec = { on: true, dir: dir, seconds: 0, bytes: 0, started: Date.now(), auto: !!auto };
+    lev.recMax = new Float32Array(32);
     alog('registrazione iniziata:', dir, chans.length, 'canali');
     inBroadcast();
     return Object.assign({ ok: true }, inView());
@@ -348,7 +353,80 @@ function start(cfg) {
     if (dev) return inApply();
     inBroadcast(); return inView();
   });
-  ipcMain.handle('in:rec', (e, on) => (isOurs(e.sender) && asioOk ? inRec(!!on) : null));
+  ipcMain.handle('in:rec', (e, on) => {
+    if (!isOurs(e.sender) || !asioOk) return null;
+    if (!on && autoWin()) { autoSkip = autoKey(); alog('registrazione automatica: fermata a mano, oggi non riparte'); }
+    return inRec(!!on);
+  });
+
+  /* ---------- registrazione automatica (di serie la domenica 9:45–12:45) ---------- */
+  let autoSkip = '', autoBusy = false;
+  const autoKey = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+  function autoWin() {
+    const a = inp.cfg.auto; if (!a || !a.on) return false;
+    const d = new Date(); if (d.getDay() !== a.day) return false;
+    const m = d.getHours() * 60 + d.getMinutes(), mm = x => +x.slice(0, 2) * 60 + +x.slice(3);
+    return m >= mm(a.start) && m < mm(a.end);
+  }
+  async function autoTick() {
+    if (autoBusy || !asioOk) return;
+    autoBusy = true;
+    try {
+      if (autoWin()) {
+        if (inp.rec.on || autoSkip === autoKey()) return;
+        if (!inp.cfg.name) { if (!lev.autoSaid) { lev.autoSaid = true; alog('registrazione automatica: nessuna scheda d’ingresso scelta'); } return; }
+        if (!inp.state.open) { if (!inp.cfg.on) { inp.cfg.on = true; inSave(); } await inApply(); }
+        if (!inp.state.open) return;
+        const r = await inRec(true, true);
+        alog('registrazione automatica:', r.ok ? 'iniziata' : 'non parte — ' + (r.err || ''));
+      } else if (inp.rec.on && inp.rec.auto) {
+        await inRec(false); alog('registrazione automatica: finita');
+      }
+    } catch (e) { alog('registrazione automatica: errore', String(e && e.message || e)); }
+    finally { autoBusy = false; }
+  }
+  setInterval(autoTick, 15000);
+
+  /* ---------- livelli per il controllo a distanza: dati/registrazioni/stato.json ogni 30 s ---------- */
+  const lev = { min: [], recMax: new Float32Array(32), autoSaid: false };
+  function levTrack(m) {
+    const now = Date.now(), pk = m.peak || [];
+    lev.min.push([now, pk]); while (lev.min.length && lev.min[0][0] < now - 60000) lev.min.shift();
+    if (inp.rec.on) for (let i = 0; i < pk.length && i < 32; i++) if (pk[i] > lev.recMax[i]) lev.recMax[i] = pk[i];
+  }
+  const dbOf = x => (x > 0.00001 ? Math.round(20 * Math.log10(x) * 10) / 10 : null);
+  function statusWrite() {
+    const n = inp.state.open ? inp.state.inN : 0, mx = new Float32Array(32);
+    lev.min.forEach(([, pk]) => { for (let i = 0; i < pk.length && i < 32; i++) if (pk[i] > mx[i]) mx[i] = pk[i]; });
+    const a = inp.cfg.auto, r = inp.rec || {}, sv = sugg.view();
+    const st = {
+      aggiornato: new Date().toISOString(), oraLocale: new Date().toString(), programma: 'Proietta ' + server.VERSION,
+      ingresso: { attivo: !!inp.state.open, scheda: inp.cfg.name, tipo: inp.cfg.api === 'wasapi' ? 'Windows (WDM)' : 'ASIO', canali: n, frequenza: inp.state.rate, errore: inp.state.err || '' },
+      registrazione: { inCorso: !!r.on, automatica: !!r.auto, cartella: r.dir || r.last || '', secondi: Math.round(r.seconds || 0), mb: Math.round((r.bytes || 0) / 1048576),
+        liberiGb: r.free ? Math.round(r.free / 1073741824 * 10) / 10 : null, errore: r.err || '' },
+      automatica: { attiva: !!a.on, giorno: ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'][a.day], dalle: a.start, alle: a.end, oraNellaFinestra: autoWin(), fermataAMano: autoSkip === autoKey() },
+      canali: Array.from({ length: n }, (_, i) => ({ canale: inp.cfg.first + i + 1, nome: inp.cfg.ch[i].label, ruolo: inp.cfg.ch[i].role, registra: inp.cfg.ch[i].rec,
+        piccoUltimoMinutoDb: dbOf(mx[i]), piccoDallInizioDb: r.on ? dbOf(lev.recMax[i]) : null })),
+      suggeritore: { acceso: sv.on, stato: sv.status, canto: sv.song ? sv.song.title : null }
+    };
+    const d = path.join(cfg.dataDir, 'registrazioni');
+    try { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'stato.json.tmp'), JSON.stringify(st, null, 2)); fs.renameSync(path.join(d, 'stato.json.tmp'), path.join(d, 'stato.json')); } catch (e) {}
+  }
+  setInterval(statusWrite, +process.env.PROIETTA_STATO_MS || 30000);
+
+  /* ---------- suggeritore dei canti ---------- */
+  const sugg = suggeritore.create({ dataDir: cfg.dataDir, codeDir: cfg.codeDir, log: (...a) => alog(...a), call: (m, ms) => asioCall(m, ms),
+    input: () => ({ open: !!inp.state.open, inN: inp.state.inN || 0, ch: inp.cfg.ch }),
+    send: v => { if (regia && !regia.isDestroyed()) regia.webContents.send('sg:state', v); },
+    fetch: u => net.fetch(u) });
+  ipcMain.handle('sg:state', e => (isOurs(e.sender) ? sugg.view() : null));
+  ipcMain.handle('sg:set', async (e, on) => {
+    if (!isOurs(e.sender) || !asioOk) return sugg.view();
+    if (on && inp.cfg.name && !inp.cfg.on) { inp.cfg.on = true; inSave(); await inApply(); }
+    return sugg.setOn(!!on);
+  });
+  ipcMain.handle('sg:reject', (e, id) => (isOurs(e.sender) ? sugg.reject(id) : null));
+  ipcMain.handle('sg:scaletta', (e, ids) => { if (isOurs(e.sender)) sugg.scaletta(ids); return true; });
   ipcMain.handle('in:folder', (e, which) => {
     if (!isOurs(e.sender)) return false;
     const root = path.join(cfg.dataDir, 'registrazioni');
@@ -396,11 +474,12 @@ function start(cfg) {
     regia.loadURL(base + '/');
     if (ndi.cfg.schermo || ndi.cfg.testo) setTimeout(ndiApply, 800);        // l'uscita NDI riparte da sola
     if (asioOk && inp.cfg.on && inp.cfg.name) setTimeout(inApply, 1200);     // anche l'ingresso da Dante
+    if (asioOk) setTimeout(() => { sugg.boot(); autoTick(); }, 2500);         // e il suggeritore, se era acceso
 
     const onScreens = () => { if (outDisplay !== null && !screen.getAllDisplays().some(d => d.id === outDisplay)) closeOutput(); else notify(); };
     screen.on('display-added', onScreens); screen.on('display-removed', onScreens); screen.on('display-metrics-changed', onScreens);
 
-    if (process.env.PROIETTA_TEST) require(process.env.PROIETTA_TEST)({ app: app, regia: regia, base: base, srv: srv, openOutput: openOutput, closeOutput: closeOutput, displays: displays, getOut: () => out, asio: asio, ndi: ndi, upd: upd, inp: inp });
+    if (process.env.PROIETTA_TEST) require(process.env.PROIETTA_TEST)({ app: app, regia: regia, base: base, srv: srv, openOutput: openOutput, closeOutput: closeOutput, displays: displays, getOut: () => out, asio: asio, ndi: ndi, upd: upd, inp: inp, sugg: sugg, autoTick: autoTick });
   });
 }
 

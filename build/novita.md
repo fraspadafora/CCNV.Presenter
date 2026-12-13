@@ -1,10 +1,11 @@
 **Novità**
-- Gli ingressi da Dante hanno una scheda tutta loro, «Ingressi Dante», separata dalla scheda Audio (brani, video, uscita). Mentre registri, sulla scheda lampeggia un puntino rosso.
-- Dante Virtual Soundcard funziona anche in modalità Windows (WDM): Proietta riconosce le coppie «DVS Receive» e le mostra come un'unica scheda «Dante Virtual Soundcard (Windows)». Alla prima apertura la propone da solo.
+- Suggeritore delle canzoni (Strumenti → Ingressi Dante → «Accendi il suggeritore»): ascolta le voci da Dante e, quando riconosce un canto della libreria, mostra una fascia gialla in cima alle slide con il titolo e il pulsante «Apri le slide» (tasto S). Se il canto non è in scaletta, «Apri e aggiungi alla scaletta». Non manda mai niente in onda. Il canto riconosciuto è evidenziato anche nella scaletta; in alto compare «Suggeritore · ascolto», oppure «in pausa (predica)» quando parla il pastore. Si spegne con lo stesso pulsante.
+- Il riconoscimento lavora sul computer, senza internet durante il culto. La prima volta prepara il modello (60 MB): lo prende dalla cartella Download se c'è già, altrimenti lo scarica.
+- Registrazione automatica: di serie ogni domenica dalle 9:45 alle 12:45 Proietta accende l'ascolto e registra da solo (giorno e orari si cambiano nella scheda). Se la fermi a mano, quel giorno non riparte.
+- Ogni 30 secondi Proietta scrive lo stato dell'ingresso e della registrazione (con i livelli di ogni canale) in dati\registrazioni\stato.json, per il controllo a distanza.
 
-**Correzioni**
-- L'elenco delle schede ASIO restava vuoto quando l'uscita audio era già aperta su ASIO.
-- Nel registro una riga «ingresso: schede trovate …» aiuta a capire cosa vede il PC.
+**Dalla 0.10.1 e 0.10.2**
+- Scheda «Ingressi Dante» separata dalla scheda Audio; ingresso anche con Dante Virtual Soundcard in modalità Windows (WDM).
 
 **Dalla 0.10**
 - Ingresso da Dante, in Strumenti → Audio: Proietta ascolta i canali che arrivano a Dante Virtual Soundcard (in ASIO), con una barra del livello per ogni canale, un nome e un ruolo (voce, pastore, mix completo). Uscita e ingresso usano la stessa connessione alla scheda, come chiede ASIO.

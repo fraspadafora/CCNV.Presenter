@@ -27,6 +27,11 @@ contextBridge.exposeInMainWorld('proietta', {
   inFolder: which => ipcRenderer.invoke('in:folder', which),
   onIn: cb => { ipcRenderer.on('in:state', (e, s) => { try { cb(s); } catch (_) {} }); },
   onInLev: cb => { ipcRenderer.on('in:lev', (e, s) => { try { cb(s); } catch (_) {} }); },
+  sgState: () => ipcRenderer.invoke('sg:state'),
+  sgSet: on => ipcRenderer.invoke('sg:set', !!on),
+  sgReject: id => ipcRenderer.invoke('sg:reject', String(id)),
+  sgScaletta: ids => ipcRenderer.invoke('sg:scaletta', ids),
+  onSg: cb => { ipcRenderer.on('sg:state', (e, s) => { try { cb(s); } catch (_) {} }); },
   /* aggiornamento del programma */
   updState: () => ipcRenderer.invoke('upd:state'),
   updCheck: () => ipcRenderer.invoke('upd:check'),

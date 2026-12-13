@@ -223,6 +223,22 @@ input[type=range]{accent-color:var(--cue);min-width:90px}
 .meter .lab{font:500 11px/1 var(--mono)}
 .meter.idle{opacity:.5}
 .btn--live{background:var(--live);border-color:var(--live);color:#fff}
+.sg{display:flex;align-items:center;gap:14px;margin:10px 16px 0;padding:12px 14px;border-radius:8px;background:#2a2414;border:1px solid #f5b84a;box-shadow:0 0 0 3px rgba(245,184,74,.12)}
+.sg[hidden]{display:none}
+.sg .sg-ic{font-size:26px;color:#f5b84a;line-height:1}
+.sg .sg-k{font:600 11px/1 var(--ui);letter-spacing:.12em;color:#f5b84a;text-transform:uppercase}
+.sg .sg-n{font:600 24px/1.15 var(--ui);color:#fff;margin:4px 0 3px;overflow-wrap:anywhere}
+.sg .sg-s{font:13px/1.3 var(--ui);color:#cdbf9f}
+.sg .sg-txt{flex:1;min-width:0}
+.sg .sg-go{background:#f5b84a;color:#1b1608;border:0;border-radius:6px;padding:10px 16px;font:600 15px var(--ui);cursor:pointer;white-space:nowrap}
+.sg .sg-go small{font-weight:500;opacity:.75}
+.sg .sg-no{background:transparent;color:#cdbf9f;border:1px solid #5a4d2c;border-radius:6px;padding:9px 12px;font:13px var(--ui);cursor:pointer;white-space:nowrap}
+.row.sg-row{box-shadow:inset 3px 0 0 #f5b84a;background:#2a2414}
+.sg-tag{margin-left:8px;font:600 11px var(--ui);color:#1b1608;background:#f5b84a;border-radius:10px;padding:2px 7px;white-space:nowrap}
+.pill.sgp{cursor:pointer;color:var(--text)} .pill.sgp i{background:#f5b84a} .pill.sgp.pausa i{background:var(--muted)} .pill.sgp.err i{background:var(--live)}
+.sg-box{margin-top:18px;display:flex;flex-direction:column;gap:8px}
+.sg-heard{font-size:12px;color:var(--muted);font-style:italic;overflow-wrap:anywhere}
+.in-auto input[type=time]{width:7.2em}
 .tab.tab--rec::before{content:'';display:inline-block;width:.55em;height:.55em;border-radius:50%;background:#e5484d;margin-right:.4em;vertical-align:.08em;animation:recblink 1.2s steps(2,start) infinite}
 @keyframes recblink{to{visibility:hidden}}
 .in-box{margin-top:6px;display:flex;flex-direction:column;gap:8px}
@@ -2173,7 +2189,8 @@ function mountRegia(root){
   /* slide */
   R.ih=h('div',{class:'item-h'});
   R.grid=h('div',{class:'grid'});
-  const center=h('main',{class:'center'},R.ih,R.grid);
+  R.sg=h('div',{class:'sg',hidden:true,role:'status','aria-live':'polite'});
+  const center=h('main',{class:'center'},R.sg,R.ih,R.grid);
 
   /* strumenti */
   R.tabs=h('div',{class:'tabs',role:'tablist'});
@@ -2317,6 +2334,8 @@ function mountRegia(root){
         acts(i)));
     });
     markLive();
+    renderSg();
+    sgScaletta();
   }
   function setCat(v){ S.ui.libCat=v; store.set('ui',S.ui); renderLibrary(); }
   function fillCats(ents){
@@ -2646,6 +2665,7 @@ function mountRegia(root){
       h('span',{class:'pill'+(palco?' on':'')},h('i'),'Palco'+(palco>1?' · '+palco:'')),
       ndOn?h('span',{class:'pill'+(nd?' on':''),title:nd?'Ricevitori NDI collegati: '+nd:'Uscita NDI attiva, nessun ricevitore collegato'},h('i'),'NDI'+(nd>1?' · '+nd:'')):null,
       stato?h('span',{class:'pill on',title:'Un programma di regia legge lo stato della proiezione'},h('i'),'Regia'):null,
+      sgPill(),
       updPill()].filter(Boolean));
     R.peers.textContent=(main||net||palco||nd||stato)
       ?'Collegati adesso: '+[main?'la proiezione su questo computer':'',net?net+(net===1?' uscita in rete':' uscite in rete'):'',palco?palco+(palco===1?' schermo di palco':' schermi di palco'):'',nd?nd+(nd===1?' ricevitore NDI':' ricevitori NDI'):'',stato?'la regia':''].filter(Boolean).join(', ')+'.'
@@ -3097,9 +3117,86 @@ function mountRegia(root){
       else renderIn();
     },()=>{ In.devs=[]; renderIn(); });
   }
+  /* --- suggeritore dei canti: fascia in cima alle slide, scaletta evidenziata, stato in alto --- */
+  const Sg={el:window.proietta&&window.proietta.sgState?window.proietta:null,v:null,box:null,scal:'',tick:0};
+  if(Sg.el&&BOOT.local&&!IS_NDI){
+    Sg.el.onSg(v=>{ Sg.v=v; renderSg(); renderSgPanel(); });
+    Sg.el.sgState().then(v=>{ Sg.v=v; renderSg(); renderSgPanel(); }).catch(()=>{});
+    setInterval(()=>{ if(R.sg&&!R.sg.hidden) renderSg(); },5000);
+  }
+  function sgScaletta(){
+    if(!Sg.el) return;
+    const ids=S.playlist.items.filter(i=>i.type==='song').map(i=>i.songId), k=ids.join(',');
+    if(k!==Sg.scal){ Sg.scal=k; Sg.el.sgScaletta(ids).catch(()=>{}); }
+  }
+  function sgNow(){
+    const v=Sg.v; if(!v||!v.on||!v.song) return null;
+    const song=songById(v.song.id); if(!song) return null;
+    const sel=itemById(S.selId), live=S.live&&itemById(S.live.itemId);
+    if((sel&&sel.type==='song'&&sel.songId===song.id)||(live&&live.type==='song'&&live.songId===song.id)) return null;   // è già aperta
+    const songs=S.playlist.items.filter(i=>i.type==='song'), pl=songs.find(i=>i.songId===song.id);
+    return {song:song,pl:pl,ord:pl?songs.indexOf(pl)+1:0,sec:v.song.sec,since:v.song.since};
+  }
+  function sgGo(){
+    const n=sgNow(); if(!n) return false;
+    if(n.pl) select(n.pl.id); else addSong(n.song.id);
+    return true;
+  }
+  UI.sgGo=sgGo;
+  function renderSg(){
+    if(!R.sg) return;
+    // canto riconosciuto evidenziato nella scaletta
+    const id=Sg.v&&Sg.v.on&&Sg.v.song?Sg.v.song.id:null;
+    Array.prototype.forEach.call(R.pl.querySelectorAll('.row[data-id]'),r=>{
+      const it=itemById(r.dataset.id), on=!!(id&&it&&it.type==='song'&&it.songId===id);
+      r.classList.toggle('sg-row',on);
+      const tag=r.querySelector('.sg-tag');
+      if(on&&!tag){ const t=r.querySelector('.row-main .t'); t.insertBefore(h('span',{class:'sg-tag',text:'♪ si canta'}),t.querySelector('.sub')); }
+      else if(!on&&tag) tag.remove();
+    });
+    const n=sgNow();
+    R.sg.hidden=!n;
+    if(n){
+      const secs=Math.max(0,Math.round(Date.now()/1000-n.since)), ago=secs<10?'':secs<60?secs+' secondi':Math.round(secs/60)+(secs<90?' minuto':' minuti');
+      R.sg.replaceChildren(h('div',{class:'sg-ic','aria-hidden':'true',text:'♪'}),
+        h('div',{class:'sg-txt'},
+          h('div',{class:'sg-k',text:n.pl?'Si sta cantando':'Si sta cantando · non è in scaletta'}),
+          h('div',{class:'sg-n',text:n.song.title}),
+          h('div',{class:'sg-s',text:(n.pl?n.ord+'ª canzone della scaletta':'Trovata nella libreria')+(n.sec?' · '+n.sec:'')+' · riconosciuta '+(ago?'da '+ago:'adesso')})),
+        h('button',{class:'sg-go',type:'button',onclick:sgGo},n.pl?'Apri le slide':'Apri e aggiungi alla scaletta',h('small',{text:'  (tasto S)'})),
+        h('button',{class:'sg-no',type:'button',text:'Non è questa',onclick:()=>{ Sg.el.sgReject(n.song.id).then(v=>{ if(v){ Sg.v=v; renderSg(); } }); }}));
+    }
+    if(UI.pills) UI.pills();
+  }
+  const SG_LAB={spento:'spento',preparo:'preparazione',scarico:'scarico',ascolto:'ascolto',predica:'in pausa (predica)',silenzio:'in pausa',
+    'senza-ingresso':'senza audio','non-disponibile':'non disponibile',errore:'errore'};
+  function sgPill(){
+    const v=Sg.v; if(!v||!v.on) return null;
+    const lab=v.status==='scarico'?'scarico '+(v.progress||0)+'%':(SG_LAB[v.status]||v.status);
+    return h('span',{class:'pill sgp'+(v.status==='predica'||v.status==='silenzio'||v.status==='preparo'||v.status==='scarico'?' pausa':v.status==='ascolto'?'':' err'),
+      title:v.msg||'Suggeritore dei canti: clic per le impostazioni',role:'button',tabindex:0,
+      onclick:()=>{ S.dockTab='ingressi'; renderDock(); if(isNarrow()) setPane('strumenti'); }},h('i'),'Suggeritore · '+lab);
+  }
+  function renderSgPanel(){
+    const box=Sg.box; if(!box||!box.isConnected) return;
+    box.replaceChildren(h('h3',{class:'out-h',text:'Suggeritore delle canzoni'}));
+    const v=Sg.v;
+    if(!Sg.el||!v){ box.append(h('p',{class:'note',text:'Il suggeritore funziona con il programma installato su Windows.'})); return; }
+    box.append(h('p',{class:'note',text:'Ascolta le voci da Dante e propone, in cima alle slide, il canto della libreria che si sta cantando. Non manda niente in onda: la slide la scegli sempre tu. Lavora sul computer, senza internet; la prima volta scarica il modello di riconoscimento (60 MB).'}));
+    const st=v.status==='scarico'?'Scarico il modello… '+(v.progress||0)+'%':v.on?(v.msg||(v.status==='ascolto'?'In ascolto.':SG_LAB[v.status]||'')):'Spento.';
+    box.append(h('div',{class:'bar'},
+      h('button',{class:'btn'+(v.on?' btn--cue':''),type:'button',id:'sg-on','aria-pressed':String(!!v.on),text:v.on?'Suggeritore acceso':'Accendi il suggeritore',onclick:e=>{
+        const b=e.currentTarget; b.disabled=true;
+        Sg.el.sgSet(!v.on).then(r=>{ if(r){ Sg.v=r; renderSg(); } renderSgPanel(); });
+      }}),
+      h('span',{class:v.status==='errore'||v.status==='non-disponibile'?'err':'note',role:'status',id:'sg-st',text:st})));
+    if(v.on&&v.feed) box.append(h('p',{class:'note',text:v.feed+'. I ruoli si cambiano qui sopra, canale per canale.'}));
+    if(v.on&&v.last) box.append(h('p',{class:'sg-heard',id:'sg-heard',text:'Ultimo ascolto ('+(v.last.ms/1000).toFixed(1).replace('.',',')+' s di calcolo): «'+(v.last.text||'—')+'»'}));
+  }
   function panelIn(p){
     p.append(h('p',{class:'note',text:'Qui Proietta ascolta i canali che arrivano da Dante (voci, pastori, mix dello streaming) e li può registrare per le prove. È separato dalla riproduzione di brani e video, che resta nella scheda Audio.'}),inPanel());
     renderIn();   // il riquadro ora è nella pagina: va disegnato qui
+    Sg.box=h('div',{class:'sg-box'}); p.append(Sg.box); renderSgPanel();
   }
   function inTabDot(){
     const b=document.getElementById('tab-ingressi'); if(!b) return;
@@ -3157,6 +3254,13 @@ function mountRegia(root){
     In.recInfo=h('span',{class:'note',role:'status'});
     box.append(h('div',{class:'bar'},In.recBtn,In.recInfo,
       h('button',{class:'btn btn--sm',type:'button',text:'Apri la cartella',onclick:()=>In.el.inFolder(rec.on||rec.last?'ultima':'')})));
+    const a=c.auto||{on:false,day:0,start:'09:45',end:'12:45'}, setA=k=>inSet({auto:Object.assign({},a,k)});
+    box.append(h('div',{class:'bar in-auto'},
+      h('label',{class:'chk'},h('input',{type:'checkbox',id:'in-auto',checked:a.on,onchange:e=>setA({on:e.target.checked})}),'Registra in automatico ogni'),
+      h('select',{id:'in-auto-day','aria-label':'Giorno',onchange:e=>setA({day:+e.target.value})},...['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'].map((d,i)=>h('option',{value:i,selected:i===a.day,text:d}))),
+      h('span',{class:'note',text:'dalle'}),h('input',{type:'time',id:'in-auto-start',value:a.start,onchange:e=>e.target.value&&setA({start:e.target.value})}),
+      h('span',{class:'note',text:'alle'}),h('input',{type:'time',id:'in-auto-end',value:a.end,onchange:e=>e.target.value&&setA({end:e.target.value})})));
+    box.append(h('p',{class:'note',text:'Proietta deve essere aperto: all’ora indicata accende l’ascolto e la registrazione da solo, e li ferma alla fine. Se la fermi a mano, quel giorno non riparte. Ogni 30 secondi scrive lo stato in dati\\registrazioni\\stato.json, così si può controllare a distanza che l’audio arrivi.'}));
     box.append(h('p',{class:'note',text:'Ogni canale scelto va in un file a parte (16 kHz, circa 115 MB per ora). Proietta annota anche cosa va in onda durante la registrazione, così le prove del suggeritore dei canti si possono confrontare con la proiezione vera. Le registrazioni restano in dati\\registrazioni.'}));
     renderInStatus(); drawLev();
   }
@@ -3166,7 +3270,7 @@ function mountRegia(root){
     In.status.className=st.err?'err':'note';
     In.status.textContent=st.err?st.err:!c.name?'Scegli la scheda da cui ascoltare.':!c.on?'L’ascolto è spento: premi «Ascolta i canali».':st.open?('In ascolto ('+(c.api==='wasapi'?'Windows':'ASIO')+'): canali '+(c.first+1)+'–'+(c.first+st.inN)+', '+st.rate+' Hz'+(st.inMax?' (la scheda ne ha '+st.inMax+')':'')+'.'):'Apro la scheda…';
     if(In.recInfo&&In.recInfo.isConnected){
-      In.recInfo.textContent=rec.on?('Registro da '+fmtHMS(rec.seconds)+' · '+Math.round((rec.bytes||0)/1048576)+' MB'+(rec.free?' · liberi '+(rec.free/1073741824).toFixed(1).replace('.',',')+' GB':'')):
+      In.recInfo.textContent=rec.on?((rec.auto?'Registrazione automatica · ':'')+'Registro da '+fmtHMS(rec.seconds)+' · '+Math.round((rec.bytes||0)/1048576)+' MB'+(rec.free?' · liberi '+(rec.free/1073741824).toFixed(1).replace('.',',')+' GB':'')):
         rec.err?rec.err:rec.last?'Ultima registrazione salvata.':'';
       if(In.recBtn){ In.recBtn.textContent=rec.on?'■ Ferma la registrazione':'● Registra per prove'; In.recBtn.className='btn'+(rec.on?' btn--live':' btn--cue'); In.recBtn.disabled=!st.open; }
     }
@@ -3390,6 +3494,7 @@ document.addEventListener('keydown',e=>{
   else if(k==='ArrowLeft'||k==='PageUp') cmd='prev';
   else if(k==='Escape') cmd='clearText';
   else if(k==='b'||k==='B') cmd='black';
+  else if((k==='s'||k==='S')&&UI.sgGo&&UI.sgGo()){ e.preventDefault(); return; }
   else if((k==='f'||k==='F')&&view!=='regia'&&!IS_MAIN){ fullscreen(); return; }
   if(!cmd) return;
   if(k===' '&&t&&t.matches&&t.matches('button,a,summary,label')) return;
