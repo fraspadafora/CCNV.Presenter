@@ -77,6 +77,20 @@ button{cursor:pointer}
 .pill i{width:7px;height:7px;border-radius:50%;background:var(--line)}
 .pill.on{color:var(--text)}
 .pill.on i{background:var(--ok)}
+.pill--upd{cursor:pointer;background:none;color:var(--text);border-color:var(--cue);font:inherit;font-size:12px}
+.pill--upd i{background:var(--cue)}
+.form.upd-wrap{display:flex;flex-direction:column;gap:12px;max-width:640px}
+.upd{display:flex;flex-direction:column;gap:10px}
+.upd-ver{margin:0}
+.upd-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.upd-card{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--cue);border-radius:8px;background:color-mix(in srgb,var(--cue) 10%,transparent)}
+.upd-card p{margin:0}
+.upd-prog{width:100%;height:10px;accent-color:var(--cue)}
+.upd-notes summary{cursor:pointer;color:var(--muted);font-size:13px}
+.upd-notes pre{white-space:pre-wrap;font:12.5px/1.45 var(--ui);color:var(--text);margin:6px 0 0;max-height:180px;overflow:auto}
+.upd-prev{display:flex;flex-direction:column;gap:6px;align-items:flex-start;border-top:1px solid var(--line);padding-top:10px}
+.note.note--warn{color:var(--warn,#f0b44c)}
+.chk{display:flex;gap:6px;align-items:center;font-size:13px}
 .clock{font:500 15px var(--mono);font-variant-numeric:tabular-nums}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7px 12px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);font-weight:500;text-align:center}
@@ -2134,7 +2148,7 @@ function mountRegia(root){
 
   /* strumenti */
   R.tabs=h('div',{class:'tabs',role:'tablist'});
-  [['sfondi','Sfondi'],['bibbia','Bibbia'],['audio','Audio'],['aspetto','Aspetto'],['logo','Logo']].forEach(t=>{
+  [['sfondi','Sfondi'],['bibbia','Bibbia'],['audio','Audio'],['aspetto','Aspetto'],['logo','Logo'],['programma','Programma']].forEach(t=>{
     R.tabs.append(h('button',{class:'tab',role:'tab',id:'tab-'+t[0],dataset:{tab:t[0]},text:t[1],onclick:()=>{ S.dockTab=t[0]; renderDock(); }}));
   });
   R.panel=h('div',{class:'panel',role:'tabpanel'});
@@ -2575,10 +2589,99 @@ function mountRegia(root){
       h('span',{class:'pill'+(net?' on':'')},h('i'),'Rete'+(net>1?' · '+net:'')),
       h('span',{class:'pill'+(palco?' on':'')},h('i'),'Palco'+(palco>1?' · '+palco:'')),
       ndOn?h('span',{class:'pill'+(nd?' on':''),title:nd?'Ricevitori NDI collegati: '+nd:'Uscita NDI attiva, nessun ricevitore collegato'},h('i'),'NDI'+(nd>1?' · '+nd:'')):null,
-      stato?h('span',{class:'pill on',title:'Un programma di regia legge lo stato della proiezione'},h('i'),'Regia'):null].filter(Boolean));
+      stato?h('span',{class:'pill on',title:'Un programma di regia legge lo stato della proiezione'},h('i'),'Regia'):null,
+      updPill()].filter(Boolean));
     R.peers.textContent=(main||net||palco||nd||stato)
       ?'Collegati adesso: '+[main?'la proiezione su questo computer':'',net?net+(net===1?' uscita in rete':' uscite in rete'):'',palco?palco+(palco===1?' schermo di palco':' schermi di palco'):'',nd?nd+(nd===1?' ricevitore NDI':' ricevitori NDI'):'',stato?'la regia':''].filter(Boolean).join(', ')+'.'
       :'Nessuna uscita collegata.';
+  }
+  /* ---------- aggiornamento del programma ---------- */
+  const Upd={s:null,el:window.proietta&&window.proietta.updState?window.proietta:null,box:null,confirm:0};
+  function updPill(){
+    const s=Upd.s; if(!s) return null;
+    const ready=s.staged&&s.staged!==s.current, avail=s.latest&&s.latest.newer;
+    if(!ready&&!avail) return null;
+    return h('button',{class:'pill pill--upd',type:'button',title:ready?'Riavvia Proietta per installare la versione '+s.staged:'È disponibile la versione '+s.latest.version,
+      onclick:()=>{ S.dockTab='programma'; renderDock(); }},h('i'),ready?'Aggiornamento pronto':'Nuova versione '+s.latest.version);
+  }
+  function updSet(s){ Upd.s=s; pills(); renderUpd(); }
+  if(Upd.el){
+    Upd.el.onUpd(updSet);
+    Upd.el.updState().then(s=>{
+      updSet(s);
+      if(s&&s.supported&&S.ui.updAuto!==false) setTimeout(()=>Upd.el.updCheck().then(r=>{
+        if(!r) return; updSet(r.state);
+        const L=r.ok&&r.state.latest;
+        if(L&&L.newer&&S.ui.updSeen!==L.version){ S.ui.updSeen=L.version; saveUiSoon(); toast('È disponibile Proietta '+L.version+': la trovi in Strumenti → Programma.'); }
+      }),8000);
+    });
+  }
+  const fmtMB=b=>(b/1048576).toFixed(1).replace('.',',')+' MB';
+  function updAct(fn,okMsg){
+    return fn().then(r=>{
+      if(!r) return;
+      updSet(r.state);
+      if(!r.ok) toast(r.code==='privato'?'GitHub non mostra le versioni: il repository non è pubblico.':'Aggiornamento: '+r.error);
+      else if(okMsg) toast(okMsg(r));
+    });
+  }
+  function renderUpd(){
+    const box=Upd.box; if(!box||!box.isConnected) return;
+    const s=Upd.s, el=Upd.el;
+    box.replaceChildren();
+    if(!el){ box.append(h('p',{class:'note',text:'Gli aggiornamenti si fanno sul computer dove gira Proietta, dalla scheda Programma.'})); return; }
+    if(!s) return;
+    box.append(h('p',{class:'upd-ver'},h('strong',{text:'Proietta '+(s.current||'?')}),' è la versione installata.'));
+    if(!s.supported){ box.append(h('p',{class:'note',text:'Questa installazione non si aggiorna da qui: manca la cartella "programma" accanto all’applicazione.'})); return; }
+    if(!s.writable) box.append(h('p',{class:'note note--warn',text:'Proietta non può scrivere nella sua cartella (succede, per esempio, dentro "Programmi"). Sposta la cartella di Proietta in una cartella tua, come Documenti, oppure aggiorna a mano.'}));
+    const live=!S.out.black&&!!((S.out.textOn&&S.out.text)||S.out.media);
+    const ready=s.staged&&s.staged!==s.current;
+    const row=h('div',{class:'upd-row'});
+    if(s.busy){
+      const pct=s.total?Math.round(s.done/s.total*100):0;
+      box.append(h('p',{class:'note',role:'status',text:s.phase==='scarico'?'Scarico la versione '+(s.latest?s.latest.version:'')+'… '+(s.total?fmtMB(s.done)+' di '+fmtMB(s.total):''):'Preparo la nuova versione…'}),
+        h('progress',Object.assign({class:'upd-prog',max:100,'aria-label':'Avanzamento dell’aggiornamento'},s.phase==='scarico'?{value:pct}:{})));
+    } else if(ready){
+      box.append(h('div',{class:'upd-card'},
+        h('p',{},h('strong',{text:'La versione '+s.staged+' è pronta.'}),' Al riavvio Proietta si chiude e si riapre da solo in pochi secondi: canti, scalette, file e impostazioni restano come sono.'),
+        live?h('p',{class:'note note--warn',text:'In questo momento c’è qualcosa in onda: durante il riavvio lo schermo resta nero. Meglio aggiornare fuori dal culto.'}):null,
+        h('div',{class:'upd-row'},
+          h('button',{class:'btn btn--cue',type:'button',id:'upd-restart',text:Upd.confirm?'Conferma: riavvia adesso':'Riavvia e aggiorna',onclick:()=>{
+            if(live&&!Upd.confirm){ Upd.confirm=1; renderUpd(); setTimeout(()=>{ Upd.confirm=0; renderUpd(); },6000); return; }
+            updAct(()=>el.updRestart('aggiorna'));
+          }}),
+          h('button',{class:'btn',type:'button',text:'Non adesso',onclick:()=>updAct(()=>el.updDiscard())}))));
+    } else if(s.latest&&s.latest.newer){
+      const L=s.latest;
+      box.append(h('div',{class:'upd-card'},
+        h('p',{},h('strong',{text:'È disponibile la versione '+L.version+'.'}),L.date?' Pubblicata il '+new Date(L.date).toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'})+'.':''),
+        L.notes?h('details',{class:'upd-notes'},h('summary',{text:'Cosa cambia'}),h('pre',{text:L.notes})):null,
+        L.asset?h('div',{class:'upd-row'},h('button',{class:'btn btn--cue',type:'button',id:'upd-download',disabled:!s.writable,text:'Scarica e prepara ('+fmtMB(L.asset.size)+')',
+          onclick:()=>updAct(()=>el.updDownload(),r=>'Versione '+r.result+' pronta: riavvia per installarla.')})):h('p',{class:'note',text:'In questa versione manca il pacchetto di aggiornamento: scaricala a mano da GitHub.'})));
+    } else if(s.latest){
+      box.append(h('p',{class:'note',role:'status',text:'Hai l’ultima versione. Controllato alle '+new Date(s.checkedAt).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})+'.'}));
+    }
+    if(s.error&&!s.busy) box.append(h('p',{class:'note note--warn',role:'alert',text:'Ultimo tentativo non riuscito: '+s.error}));
+    row.append(
+      h('button',{class:'btn btn--sm',type:'button',id:'upd-check',disabled:s.busy,text:'Controlla adesso',onclick:e=>{ e.currentTarget.textContent='Controllo…'; updAct(()=>el.updCheck()); }}),
+      h('button',{class:'btn btn--sm',type:'button',id:'upd-file',disabled:s.busy||!s.writable,text:'Aggiorna da file…',title:'Usa un pacchetto di Proietta già scaricato (il file …-aggiornamento.zip, oppure lo zip completo)',
+        onclick:()=>updAct(()=>el.updFile(),r=>r.result?'Versione '+r.result+' pronta: riavvia per installarla.':'')}));
+    box.append(row);
+    box.append(h('label',{class:'chk'},h('input',{type:'checkbox',id:'upd-auto',checked:S.ui.updAuto!==false,onchange:e=>{ S.ui.updAuto=e.target.checked; saveUiSoon(); }}),' Controlla da solo all’avvio'));
+    if(s.previous) box.append(h('div',{class:'upd-prev'},
+      h('p',{class:'note',text:'È conservata anche la versione '+s.previous+', quella usata prima dell’ultimo aggiornamento.'}),
+      h('button',{class:'btn btn--sm',type:'button',id:'upd-back',disabled:s.busy,text:'Torna alla versione '+s.previous,onclick:e=>{
+        const b=e.currentTarget; if(b.dataset.ok){ updAct(()=>el.updRestart('ripristina')); return; }
+        b.dataset.ok='1'; b.textContent='Conferma: torna alla '+s.previous+' e riavvia'; setTimeout(()=>{ if(b.isConnected){ delete b.dataset.ok; b.textContent='Torna alla versione '+s.previous; } },6000);
+      }})));
+  }
+  function panelProgram(p){
+    Upd.box=h('div',{class:'upd'});
+    p.append(h('div',{class:'form upd-wrap'},
+      h('h3',{class:'out-h',text:'Aggiornamenti'}),
+      Upd.box,
+      h('p',{class:'note',text:'Aggiornare cambia solo la cartella "programma". La cartella "dati" (canti, scalette, file multimediali, sfondi, Bibbie, impostazioni, Planning Center) non viene mai toccata. La versione di prima resta conservata, per tornare indietro con un clic.'})));
+    renderUpd();
   }
   function copyBtn(text){
     return h('button',{class:'btn btn--sm',type:'button',text:'Copia',onclick:e=>{
@@ -2962,7 +3065,7 @@ function mountRegia(root){
     Array.prototype.forEach.call(R.tabs.children,b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.dockTab)));
     R.panel.replaceChildren();
     R.panel.setAttribute('aria-labelledby','tab-'+S.dockTab);
-    ({sfondi:panelBgs,bibbia:panelBible,audio:panelAudio,aspetto:panelTheme,logo:panelLogo})[S.dockTab](R.panel);
+    ({sfondi:panelBgs,bibbia:panelBible,audio:panelAudio,aspetto:panelTheme,logo:panelLogo,programma:panelProgram})[S.dockTab](R.panel);
   }
 
   UI.playlist=renderPlaylist; UI.library=renderLibrary; UI.grid=renderGrid; UI.dock=renderDock; UI.pills=pills; UI.toast=toast;

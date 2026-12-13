@@ -8,3 +8,4 @@ stage/
 *.tar.gz
 .DS_Store
 Thumbs.db
+build/package-lock.json

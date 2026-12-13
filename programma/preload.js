@@ -18,7 +18,15 @@ contextBridge.exposeInMainWorld('proietta', {
   /* uscita NDI */
   ndiState: () => ipcRenderer.invoke('ndi:state'),
   ndiSet: c => ipcRenderer.invoke('ndi:set', c),
-  onNdi: cb => { ipcRenderer.on('ndi', (e, s) => { try { cb(s); } catch (_) {} }); }
+  onNdi: cb => { ipcRenderer.on('ndi', (e, s) => { try { cb(s); } catch (_) {} }); },
+  /* aggiornamento del programma */
+  updState: () => ipcRenderer.invoke('upd:state'),
+  updCheck: () => ipcRenderer.invoke('upd:check'),
+  updDownload: () => ipcRenderer.invoke('upd:download'),
+  updFile: () => ipcRenderer.invoke('upd:file'),
+  updDiscard: () => ipcRenderer.invoke('upd:discard'),
+  updRestart: mode => ipcRenderer.invoke('upd:restart', mode),
+  onUpd: cb => { ipcRenderer.on('upd', (e, s) => { try { cb(s); } catch (_) {} }); }
 });
 
 /* la pagina consegna qui il canale del suono; lo giro al processo principale senza passare dalla pagina */

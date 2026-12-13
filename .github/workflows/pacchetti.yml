@@ -30,11 +30,13 @@ jobs:
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           VER=$(node -p "require('./boot/package.json').version")
-          cat > note.md <<NOTE
+          # build/novita.md: cosa cambia in questa versione (Proietta lo mostra prima di aggiornare)
+          { cat build/novita.md 2>/dev/null; echo; } > note.md
+          cat >> note.md <<NOTE
           **Quale file scaricare**
           - \`Proietta-$VER-Windows.zip\`: installazione completa per Windows (estrai in una cartella scrivibile, per esempio C:\\Proietta).
           - \`Proietta-$VER-Mac.tar.gz\`: installazione completa per Mac con Apple Silicon.
-          - \`Proietta-$VER-aggiornamento.zip\`: solo la cartella \`programma\`, per aggiornare un'installazione esistente senza toccare i dati.
+          - \`Proietta-$VER-aggiornamento.zip\`: solo la cartella \`programma\`. Dalla 0.9 Proietta lo scarica e lo installa da solo (Strumenti → Programma); serve a mano solo per installazioni più vecchie.
 
           Istruzioni complete nel README.
           NOTE

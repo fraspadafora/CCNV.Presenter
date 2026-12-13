@@ -31,13 +31,18 @@ Scarica l'ultima versione dalla pagina **Releases** del repository.
 
 ## Aggiornare
 
-Il codice sta nella cartella `programma` accanto all'applicazione. Per aggiornare:
-1. chiudi Proietta;
-2. rinomina la vecchia `programma` (per esempio `programma-vecchia`);
-3. estrai `Proietta-<versione>-aggiornamento.zip` al suo posto;
-4. riapri Proietta.
+Dalla versione 0.9 Proietta si aggiorna da solo, in **Strumenti → Programma**:
+1. all'avvio controlla se c'è una versione nuova e lo segnala in alto a destra («Nuova versione …»);
+2. **Scarica e prepara**: scarica il pacchetto dalla pagina Releases, ne controlla l'impronta e lo prepara accanto al programma (cartella `programma-nuovo`);
+3. **Riavvia e aggiorna**: Proietta si chiude, scambia le cartelle e si riapre da solo in pochi secondi.
 
-La cartella `dati` (canti, scalette, impostazioni, logo, credenziali di Planning Center) non va mai toccata: per una copia di sicurezza basta copiarla.
+La versione di prima resta in `programma-precedente`: **Torna alla versione …** la rimette con un clic. Senza internet si usa **Aggiorna da file…** con un pacchetto già scaricato (il file `…-aggiornamento.zip` oppure lo zip completo). Il registro delle installazioni è in `dati/aggiornamento.log`.
+
+La cartella `dati` (canti, scalette, file multimediali, impostazioni, logo, credenziali di Planning Center) non viene mai toccata: per una copia di sicurezza basta copiarla.
+
+Serve che la cartella di Proietta sia scrivibile (non dentro «Programmi») e che il repository sia pubblico, perché il programma scarica le Release senza password.
+
+**Aggiornare a mano** (installazioni fino alla 0.8.1): chiudi Proietta, rinomina la vecchia `programma` (per esempio `programma-vecchia`), estrai `Proietta-<versione>-aggiornamento.zip` al suo posto e riapri Proietta.
 
 ## Com'è fatto
 

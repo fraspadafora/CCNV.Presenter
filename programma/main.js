@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const { Worker } = require('worker_threads');
 const server = require('./server');
+const updater = require('./aggiorna');
 
 function start(cfg) {
   const preload = path.join(cfg.codeDir, 'preload.js');
@@ -237,6 +238,27 @@ function start(cfg) {
   });
 
   ipcMain.handle('displays', e => (isOurs(e.sender) ? displays() : []));
+  /* aggiornamento dall'interno del programma: la cartella dati non viene mai toccata */
+  const upd = updater.create({ codeDir: cfg.codeDir, dataDir: cfg.dataDir, external: cfg.external, fetch: (u, o) => net.fetch(u, o),
+    log: function () { try { if (srv) srv.log.apply(null, arguments); } catch (e) {} } });
+  upd.onChange(s => { if (regia && !regia.isDestroyed()) regia.webContents.send('upd', s); });
+  const updCall = async (e, fn) => {
+    if (!isOurs(e.sender)) return null;
+    try { const r = await fn(); return { ok: true, result: r, state: upd.state() }; }
+    catch (err) { return { ok: false, error: String((err && err.message) || err), code: err && err.code, state: upd.state() }; }
+  };
+  ipcMain.handle('upd:state', e => (isOurs(e.sender) ? upd.state() : null));
+  ipcMain.handle('upd:check', e => updCall(e, () => upd.check()));
+  ipcMain.handle('upd:download', e => updCall(e, () => upd.download()));
+  ipcMain.handle('upd:file', e => updCall(e, async () => {
+    const r = await dialog.showOpenDialog(regia, { title: 'Scegli il pacchetto di Proietta', buttonLabel: 'Usa questo file',
+      filters: [{ name: 'Pacchetto di Proietta (.zip)', extensions: ['zip'] }], properties: ['openFile'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    return upd.fromFile(r.filePaths[0]);
+  }));
+  ipcMain.handle('upd:discard', e => updCall(e, async () => upd.discard()));
+  ipcMain.handle('upd:restart', (e, mode) => updCall(e, async () => upd.restart(mode === 'ripristina' ? 'ripristina' : 'aggiorna', () => app.quit())));
+
   ipcMain.handle('output:open', (e, id) => (isOurs(e.sender) ? openOutput(id) : false));
   ipcMain.handle('output:close', e => { if (isOurs(e.sender)) closeOutput(); return true; });
 
@@ -279,7 +301,7 @@ function start(cfg) {
     const onScreens = () => { if (outDisplay !== null && !screen.getAllDisplays().some(d => d.id === outDisplay)) closeOutput(); else notify(); };
     screen.on('display-added', onScreens); screen.on('display-removed', onScreens); screen.on('display-metrics-changed', onScreens);
 
-    if (process.env.PROIETTA_TEST) require(process.env.PROIETTA_TEST)({ app: app, regia: regia, base: base, srv: srv, openOutput: openOutput, closeOutput: closeOutput, displays: displays, getOut: () => out, asio: asio, ndi: ndi });
+    if (process.env.PROIETTA_TEST) require(process.env.PROIETTA_TEST)({ app: app, regia: regia, base: base, srv: srv, openOutput: openOutput, closeOutput: closeOutput, displays: displays, getOut: () => out, asio: asio, ndi: ndi, upd: upd });
   });
 }
 
