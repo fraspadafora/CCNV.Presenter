@@ -121,6 +121,8 @@ button{cursor:pointer}
 .row.sel .row-acts,.row:hover .row-acts,.row-acts--on,.hdr:hover .row-acts,.hdr:focus-within .row-acts{display:flex}
 .ic{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:6px;background:none;color:var(--muted);font-size:15px;line-height:1}
 .ic:hover{background:var(--line);color:var(--text)}
+.ic--del:hover{color:var(--live)}
+.ic--del.is-arm{width:auto;padding:0 8px;background:var(--live);color:#fff;font-size:12px;font-weight:700}
 .hdr{display:flex;align-items:center;gap:4px;padding:9px 8px 2px;min-height:38px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--cue)}
 .hdr input{flex:1;min-width:0;background:none;border:0;border-bottom:1px solid transparent;letter-spacing:inherit;text-transform:inherit;padding:2px 0}
 .hdr input:focus{border-bottom-color:var(--cue);outline:0}
@@ -2384,8 +2386,35 @@ function mountRegia(root){
         h('div',{class:'row-acts row-acts--on'},
           e.s?h('button',{class:'ic',title:'Modifica','aria-label':'Modifica '+e.name,text:'✎',onclick:()=>openEditor(e.s)}):
             h('button',{class:'ic',title:'Rinomina','aria-label':'Rinomina '+e.name,text:'✎',onclick:()=>openRename(e.name,e.kind,v=>{ const it=itemById(e.key); if(it) renameMedia(it,v); })}),
-          e.missing?null:h('button',{class:'ic',title:'Aggiungi alla scaletta','aria-label':'Aggiungi '+e.name+' alla scaletta',text:'+',onclick:()=>addEntry(e)}))));
+          e.missing?null:h('button',{class:'ic',title:'Aggiungi alla scaletta','aria-label':'Aggiungi '+e.name+' alla scaletta',text:'+',onclick:()=>addEntry(e)}),
+          delBtn(e))));
     });
+  }
+  /* elimina dalla lista: primo clic chiede conferma (il pulsante diventa «Elimina?»), il secondo elimina */
+  function delBtn(e){
+    const what=e.s?'Elimina dalla libreria'+(S.playlist.items.some(i=>i.type==='song'&&i.songId===e.s.id)?' (esce anche dalla scaletta)':''):
+      e.kind==='youtube'?'Elimina dalla libreria (il video resta su YouTube)':'Elimina dalla libreria';
+    const b=h('button',{class:'ic ic--del',type:'button',title:what,'aria-label':what+': '+e.name,text:'×',onclick:ev=>{
+      ev.stopPropagation();
+      if(b.dataset.arm!=='1'){
+        b.dataset.arm='1'; b.textContent='Elimina?'; b.classList.add('is-arm'); b.setAttribute('aria-label','Conferma: elimina '+e.name);
+        clearTimeout(b._t); b._t=setTimeout(()=>{ if(b.isConnected){ b.dataset.arm=''; b.textContent='×'; b.classList.remove('is-arm'); b.setAttribute('aria-label',what+': '+e.name); } },4000);
+        return;
+      }
+      clearTimeout(b._t); removeEntry(e);
+    }});
+    return b;
+  }
+  function removeEntry(e){
+    if(e.s){
+      const id=e.s.id;
+      S.library=S.library.filter(x=>x.id!==id);
+      S.playlist.items=S.playlist.items.filter(i=>!(i.type==='song'&&i.songId===id));
+      if(!itemById(S.selId)) S.selId=null;
+      saveLib(); savePl(); renderLibrary(); renderPlaylist(); renderGrid(); toast('«'+e.name+'» eliminato dalla libreria');
+      return;
+    }
+    const it=itemById(e.key); if(it) removeMedia(it);
   }
   function renameMedia(it,v){
     const after=()=>{ renderPlaylist(); renderLibrary(); renderGrid(); if(A) A.sync(true); };

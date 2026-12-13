@@ -1,4 +1,3 @@
 **Novità**
-- Aggiornamenti dall'interno del programma: in Strumenti → Programma, «Scarica e prepara» e poi «Riavvia e aggiorna». Proietta si chiude e si riapre da solo; la cartella dati non viene toccata e la versione di prima resta conservata, per tornare indietro con un clic.
-- «Aggiorna da file…» per usare un pacchetto già scaricato, anche senza internet.
-- All'avvio controlla da solo se c'è una versione nuova e lo segnala in alto a destra (si può spegnere).
+- Libreria: ogni elemento ha il pulsante × per eliminarlo direttamente dalla lista. Al primo clic diventa «Elimina?», al secondo elimina; se non confermi entro 4 secondi torna com'era.
+- Un canto eliminato esce anche dalla scaletta. Per i file, quelli usati dalla loro cartella restano sul computer; quelli copiati in Proietta vengono cancellati. I video YouTube restano su YouTube.
