@@ -1,7 +1,7 @@
 /* 0.10: ingresso da Dante con la scheda simulata. Uscita ASIO + ingresso insieme, livelli, registrazione, diario della proiezione. */
 const fs=require('fs'), path=require('path');
 module.exports=function(t){
-  const R={}, wc=t.regia.webContents, js=c=>wc.executeJavaScript(c,true), wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const R={}, wc=t.regia.webContents, js=c=>{ R.ultimo=c.slice(0,90); return wc.executeJavaScript(c,true); }, wait=ms=>new Promise(r=>setTimeout(r,ms));
   const done=()=>{ console.log('RISULTATO '+JSON.stringify(R)); t.app.exit(0); };
   setTimeout(()=>{ R.timeout=true; done(); },120000);
   wc.once('did-finish-load',async()=>{
@@ -10,7 +10,7 @@ module.exports=function(t){
       const dbg=wc.debugger; dbg.attach('1.3');
       const setFiles=async(sel,files)=>{ const doc=await dbg.sendCommand('DOM.getDocument'); const q=await dbg.sendCommand('DOM.querySelector',{nodeId:doc.root.nodeId,selector:sel}); await dbg.sendCommand('DOM.setFileInputFiles',{nodeId:q.nodeId,files:files}); };
       const fase=process.env.T_FASE||'1';
-      await js("document.querySelector('#tab-audio').click()"); await wait(1500);
+      await js("document.querySelector('#tab-ingressi').click()"); await wait(1500);
       if(fase==='2'){                                   // dopo il riavvio l'ingresso deve ripartire da solo
         await wait(2500);
         R.riavvio={stato:await js("document.querySelector('.in-box [role=status]').textContent"), aperto:t.inp.state.open, nomi:await js("[...document.querySelectorAll('.in-name')].slice(0,3).map(x=>x.value)")};
@@ -18,10 +18,12 @@ module.exports=function(t){
       }
       R.senzaIngresso=await js("document.querySelector('.in-box').innerText.slice(0,200)");
       // uscita ASIO e un brano che suona
+      await js("document.querySelector('#tab-audio').click()"); await wait(800);
       await setFiles('#au-file',[process.env.T_LONG]); await wait(1200);
       await js("(()=>{const s=document.querySelector('#au-sink'); s.value='asio:Dante Virtual Soundcard (prova)|0'; s.dispatchEvent(new Event('change'));})()"); await wait(1500);
       await js("[...document.querySelectorAll('.tracks .row')].find(r=>r.textContent.includes('Lungo')).querySelector('.row-main').click()"); await wait(1500);
       // ingresso: scheda, 8 canali, ascolto
+      await js("document.querySelector('#tab-ingressi').click()"); await wait(800);
       await js("(()=>{const s=document.querySelector('#in-dev'); s.value='asio:Dante Virtual Soundcard (prova)'; s.dispatchEvent(new Event('change'));})()"); await wait(1200);
       await js("document.querySelector('#in-on').click()"); await wait(2500);
       R.stato=await js("document.querySelector('.in-box [role=status]').textContent");

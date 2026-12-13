@@ -223,6 +223,8 @@ input[type=range]{accent-color:var(--cue);min-width:90px}
 .meter .lab{font:500 11px/1 var(--mono)}
 .meter.idle{opacity:.5}
 .btn--live{background:var(--live);border-color:var(--live);color:#fff}
+.tab.tab--rec::before{content:'';display:inline-block;width:.55em;height:.55em;border-radius:50%;background:#e5484d;margin-right:.4em;vertical-align:.08em;animation:recblink 1.2s steps(2,start) infinite}
+@keyframes recblink{to{visibility:hidden}}
 .in-box{margin-top:6px;display:flex;flex-direction:column;gap:8px}
 .in-box .bar input.num{flex:0 0 auto;width:4.6em;min-width:0}
 .in-box #in-dev{max-width:22em}
@@ -2175,7 +2177,7 @@ function mountRegia(root){
 
   /* strumenti */
   R.tabs=h('div',{class:'tabs',role:'tablist'});
-  [['sfondi','Sfondi'],['bibbia','Bibbia'],['audio','Audio'],['aspetto','Aspetto'],['logo','Logo'],['programma','Programma']].forEach(t=>{
+  [['sfondi','Sfondi'],['bibbia','Bibbia'],['audio','Audio'],['ingressi','Ingressi Dante'],['aspetto','Aspetto'],['logo','Logo'],['programma','Programma']].forEach(t=>{
     R.tabs.append(h('button',{class:'tab',role:'tab',id:'tab-'+t[0],dataset:{tab:t[0]},text:t[1],onclick:()=>{ S.dockTab=t[0]; renderDock(); }}));
   });
   R.panel=h('div',{class:'panel',role:'tabpanel'});
@@ -3063,15 +3065,14 @@ function mountRegia(root){
         R.meter.hidden=!now; pushOut();
       }}),h('span',{class:'note',text:'Mostrano sotto il monitor il livello di brani e video. Per i video di YouTube non sono disponibili.'})));
     A.sync(true); sinks(); loadSinks();
-    p.append(inPanel());
   }
 
   /* --- ingresso da Dante: livelli dei canali e registrazione per le prove --- */
   const In={el:window.proietta&&window.proietta.inState?window.proietta:null,v:null,devs:null,lev:null,box:null,bars:[],t:0};
   if(In.el&&BOOT.local&&!IS_NDI){
-    In.el.onIn(v=>{ In.v=v; renderIn(); });
+    In.el.onIn(v=>{ In.v=v; renderIn(); inTabDot(); });
     In.el.onInLev(m=>{ In.lev=m; if(!In.t) In.t=requestAnimationFrame(drawLev); });
-    In.el.inState().then(v=>{ In.v=v; renderIn(); }).catch(()=>{});
+    In.el.inState().then(v=>{ In.v=v; renderIn(); inTabDot(); }).catch(()=>{});
   }
   const fmtHMS=x=>{ x=Math.max(0,Math.floor(x||0)); return Math.floor(x/3600)+':'+String(Math.floor(x%3600/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0'); };
   const dbOf=v=>v>0?20*Math.log10(v):-120;
@@ -3095,6 +3096,15 @@ function mountRegia(root){
       if(c&&!c.name&&dvs) inSet({api:dvs.api,name:dvs.name,parts:dvs.parts});      // proposta: la scheda Dante trovata, da accendere a mano
       else renderIn();
     },()=>{ In.devs=[]; renderIn(); });
+  }
+  function panelIn(p){
+    p.append(h('p',{class:'note',text:'Qui Proietta ascolta i canali che arrivano da Dante (voci, pastori, mix dello streaming) e li può registrare per le prove. È separato dalla riproduzione di brani e video, che resta nella scheda Audio.'}),inPanel());
+    renderIn();   // il riquadro ora è nella pagina: va disegnato qui
+  }
+  function inTabDot(){
+    const b=document.getElementById('tab-ingressi'); if(!b) return;
+    const on=!!(In.v&&In.v.rec&&In.v.rec.on);
+    b.classList.toggle('tab--rec',on); b.title=on?'Registrazione in corso':'';
   }
   function inPanel(){ In.box=h('div',{class:'in-box'}); renderIn(); if(In.el&&In.devs===null) inLoad(); return In.box; }
   function renderIn(){
@@ -3234,7 +3244,7 @@ function mountRegia(root){
     Array.prototype.forEach.call(R.tabs.children,b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.dockTab)));
     R.panel.replaceChildren();
     R.panel.setAttribute('aria-labelledby','tab-'+S.dockTab);
-    ({sfondi:panelBgs,bibbia:panelBible,audio:panelAudio,aspetto:panelTheme,logo:panelLogo,programma:panelProgram})[S.dockTab](R.panel);
+    ({sfondi:panelBgs,bibbia:panelBible,audio:panelAudio,ingressi:panelIn,aspetto:panelTheme,logo:panelLogo,programma:panelProgram})[S.dockTab](R.panel);
   }
 
   UI.playlist=renderPlaylist; UI.library=renderLibrary; UI.grid=renderGrid; UI.dock=renderDock; UI.pills=pills; UI.toast=toast;

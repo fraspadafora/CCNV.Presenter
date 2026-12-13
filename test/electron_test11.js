@@ -7,14 +7,17 @@ module.exports=function(t){
   wc.once('did-finish-load',async()=>{
     try{
       await wait(1500);
-      await js("document.querySelector('#tab-audio').click()"); await wait(3000);
+      await js("document.querySelector('#tab-ingressi').click()"); await wait(3000);
       R.opzioni=await js("[...document.querySelectorAll('#in-dev option')].map(o=>(o.parentElement.label||'')+' | '+o.textContent)");
       R.scelta=await js("document.querySelector('#in-dev').value");
       R.statoPrima=await js("document.querySelector('.in-box [role=status]').textContent");
       await js("document.querySelector('#in-on').click()"); await wait(2500);
       R.stato=await js("document.querySelector('.in-box [role=status]').textContent");
       R.livelli=await js("[...document.querySelectorAll('.in-db')].map(x=>x.textContent)");
-      await js("document.querySelector('#in-rec').click()"); await wait(6500);
+      await js("document.querySelector('#in-rec').click()"); await wait(3000);
+      R.puntino=await js("document.querySelector('#tab-ingressi').className");
+      if(process.env.T_SHOT2){ const s2=await wc.capturePage(); fs.writeFileSync(process.env.T_SHOT2, s2.toPNG()); }
+      await wait(3500);
       await js("document.querySelector('#in-rec').click()"); await wait(1200);
       R.dopo=await js("document.querySelector('.in-box .bar .note').textContent");
       R.cartella=t.inp.rec.last;

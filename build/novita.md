@@ -1,6 +1,6 @@
 **Novità**
-- Ingresso da Dante, ora anche senza ASIO: se Dante Virtual Soundcard è impostata in modalità Windows (WDM), Proietta riconosce le coppie «DVS Receive» e le mostra come un'unica scheda «Dante Virtual Soundcard (Windows)». Nell'elenco le schede sono divise tra ASIO e Windows (WDM).
-- Alla prima apertura Proietta propone da solo la scheda Dante, se la trova.
+- Gli ingressi da Dante hanno una scheda tutta loro, «Ingressi Dante», separata dalla scheda Audio (brani, video, uscita). Mentre registri, sulla scheda lampeggia un puntino rosso.
+- Dante Virtual Soundcard funziona anche in modalità Windows (WDM): Proietta riconosce le coppie «DVS Receive» e le mostra come un'unica scheda «Dante Virtual Soundcard (Windows)». Alla prima apertura la propone da solo.
 
 **Correzioni**
 - L'elenco delle schede ASIO restava vuoto quando l'uscita audio era già aperta su ASIO.
