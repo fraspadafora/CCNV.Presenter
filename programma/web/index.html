@@ -236,7 +236,7 @@ input[type=range]{accent-color:var(--cue);min-width:90px}
 .row.sg-row{box-shadow:inset 3px 0 0 #f5b84a;background:#2a2414}
 .sg-tag{margin-left:8px;font:600 11px var(--ui);color:#1b1608;background:#f5b84a;border-radius:10px;padding:2px 7px;white-space:nowrap}
 .pill.sgp{cursor:pointer;color:var(--text)} .pill.sgp i{background:#f5b84a} .pill.sgp.pausa i{background:var(--muted)} .pill.sgp.err i{background:var(--live)}
-.sg-box{margin-top:18px;display:flex;flex-direction:column;gap:8px}
+.sg-box{margin-top:4px;display:flex;flex-direction:column;gap:8px}
 .sg-heard{font-size:12px;color:var(--muted);font-style:italic;overflow-wrap:anywhere}
 .in-auto input[type=time]{width:7.2em}
 .tab.tab--rec::before{content:'';display:inline-block;width:.55em;height:.55em;border-radius:50%;background:#e5484d;margin-right:.4em;vertical-align:.08em;animation:recblink 1.2s steps(2,start) infinite}
@@ -2194,7 +2194,7 @@ function mountRegia(root){
 
   /* strumenti */
   R.tabs=h('div',{class:'tabs',role:'tablist'});
-  [['sfondi','Sfondi'],['bibbia','Bibbia'],['audio','Audio'],['ingressi','Ingressi Dante'],['aspetto','Aspetto'],['logo','Logo'],['programma','Programma']].forEach(t=>{
+  [['sfondi','Sfondi'],['bibbia','Bibbia'],['audio','Audio'],['ingressi','Suggeritore Canti'],['aspetto','Aspetto'],['logo','Logo'],['programma','Programma']].forEach(t=>{
     R.tabs.append(h('button',{class:'tab',role:'tab',id:'tab-'+t[0],dataset:{tab:t[0]},text:t[1],onclick:()=>{ S.dockTab=t[0]; renderDock(); }}));
   });
   R.panel=h('div',{class:'panel',role:'tabpanel'});
@@ -3194,9 +3194,9 @@ function mountRegia(root){
     if(v.on&&v.last) box.append(h('p',{class:'sg-heard',id:'sg-heard',text:'Ultimo ascolto ('+(v.last.ms/1000).toFixed(1).replace('.',',')+' s di calcolo): «'+(v.last.text||'—')+'»'}));
   }
   function panelIn(p){
-    p.append(h('p',{class:'note',text:'Qui Proietta ascolta i canali che arrivano da Dante (voci, pastori, mix dello streaming) e li può registrare per le prove. È separato dalla riproduzione di brani e video, che resta nella scheda Audio.'}),inPanel());
-    renderIn();   // il riquadro ora è nella pagina: va disegnato qui
     Sg.box=h('div',{class:'sg-box'}); p.append(Sg.box); renderSgPanel();
+    p.append(h('p',{class:'note',style:'margin-top:18px',text:'Qui sotto Proietta ascolta i canali che arrivano da Dante (voci, pastori, mix dello streaming), che servono al suggeritore, e li può registrare per le prove. È separato dalla riproduzione di brani e video, che resta nella scheda Audio.'}),inPanel());
+    renderIn();   // il riquadro ora è nella pagina: va disegnato qui
   }
   function inTabDot(){
     const b=document.getElementById('tab-ingressi'); if(!b) return;

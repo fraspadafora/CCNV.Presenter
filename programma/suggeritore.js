@@ -1,7 +1,7 @@
 'use strict';
 /* Suggeritore dei canti: ascolta le voci da Dante, le trascrive con whisper.cpp (modello base, sul computer,
    senza internet durante il culto) e propone il canto della libreria che si sta cantando.
-   Non manda mai niente in onda: la regia sceglie sempre la slide. Si accende e si spegne in Strumenti → Ingressi Dante. */
+   Non manda mai niente in onda: la regia sceglie sempre la slide. Si accende e si spegne in Strumenti → Suggeritore Canti. */
 const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), { spawn } = require('child_process');
 const { Library, Suggester } = require('./canti-match.js');
 

@@ -1,7 +1,10 @@
 **Novità**
-- Suggeritore delle canzoni (Strumenti → Ingressi Dante → «Accendi il suggeritore»): ascolta le voci da Dante e, quando riconosce un canto della libreria, mostra una fascia gialla in cima alle slide con il titolo e il pulsante «Apri le slide» (tasto S). Se il canto non è in scaletta, «Apri e aggiungi alla scaletta». Non manda mai niente in onda. Il canto riconosciuto è evidenziato anche nella scaletta; in alto compare «Suggeritore · ascolto», oppure «in pausa (predica)» quando parla il pastore. Si spegne con lo stesso pulsante.
+- La scheda «Ingressi Dante» ora si chiama «Suggeritore Canti», con il suggeritore in cima e sotto l'ingresso da Dante e la registrazione.
+
+**Dalla 0.11 e 0.11.1**
+- Suggeritore delle canzoni (Strumenti → Suggeritore Canti → «Accendi il suggeritore»): ascolta le voci da Dante e, quando riconosce un canto della libreria, mostra una fascia gialla in cima alle slide con il titolo e il pulsante «Apri le slide» (tasto S). Se il canto non è in scaletta, «Apri e aggiungi alla scaletta». Non manda mai niente in onda. Il canto riconosciuto è evidenziato anche nella scaletta; in alto compare «Suggeritore · ascolto», oppure «in pausa (predica)» quando parla il pastore. Si spegne con lo stesso pulsante.
 - Il riconoscimento lavora sul computer, senza internet durante il culto. La prima volta prepara il modello (60 MB): lo prende dalla cartella Download se c'è già, altrimenti lo scarica.
-- Registrazione programmata, una volta sola: in Strumenti → Ingressi Dante scegli data e orari; a quell'ora Proietta accende l'ascolto e registra da solo, alla fine si ferma e la programmazione si chiude senza ripetersi. Se la fermi a mano non riparte.
+- Registrazione programmata, una volta sola: in Strumenti → Suggeritore Canti scegli data e orari; a quell'ora Proietta accende l'ascolto e registra da solo, alla fine si ferma e la programmazione si chiude senza ripetersi. Se la fermi a mano non riparte.
 - Ogni 30 secondi Proietta scrive lo stato dell'ingresso e della registrazione (con i livelli di ogni canale) in dati\registrazioni\stato.json, per il controllo a distanza.
 
 **Dalla 0.10.1 e 0.10.2**
