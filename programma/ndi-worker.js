@@ -42,7 +42,7 @@ function open(m) {
     post({ t: 'error', msg: String(e && e.message || e) }); return;
   }
   closed.delete(m.id);
-  srcs.set(m.id, { sender: sender, name: m.name, frame: null, w: 0, h: 0, alpha: !!m.alpha, fps: m.fps || 30, next: 0, sent: 0, audioSent: 0, at: Date.now(), gaps: [], q: [], dropped: 0, fresh: 0 });
+  srcs.set(m.id, { sender: sender, name: m.name, frame: null, w: 0, h: 0, alpha: !!m.alpha, fps: m.fps || 30, next: 0, sent: 0, audioSent: 0, at: Date.now(), gaps: [], fresh: 0 });
   post({ t: 'open', id: m.id, name: m.name, version: ndi.version(), from: ndi.from() });
 }
 const closed = new Set();
@@ -63,14 +63,14 @@ parentPort.on('message', m => {
     if (w >= 1920 && h >= 1080) { w = 1920; h = 1080; }                   // più grande (1924×1086 su Windows): basta il passo di riga, niente copia
     else if (w >= 1800 && h >= 1000) { buf = fit(buf, w, h, 1920, 1080); w = 1920; h = 1080; stride = w * 4; }
     if (s.alpha) unpremultiply(buf);
-    /* coda corta: i fotogrammi arrivano a intervalli irregolari, escono a ritmo costante e nessuno si perde.
-       Se la coda si allunga (computer in affanno) butto i più vecchi per non accumulare ritardo. */
     if (workerData.numlog) {        // solo per le prove: numero del fotogramma scritto nel video di prova
       let n = 0; for (let b = 0; b < 11; b++) { const x = (b + 1) * 160 + 80; if (buf[540 * stride + x * 4 + 1] > 128) n |= 1 << b; }
       require('fs').appendFileSync(workerData.numlog, performance.now().toFixed(3) + ' ' + n + '\n');
     }
-    s.q.push({ buf: buf, w: w, h: h, stride: stride });
-    while (s.q.length > 3) { s.q.shift(); s.dropped++; }
+    /* il fotogramma nuovo parte subito, appena arriva: nessuno si perde e non dipende dalla precisione del timer
+       (su Windows il timer va a passi di circa 15 ms: una coda a ritmo fisso restava indietro e buttava fotogrammi) */
+    s.frame = { buf: buf, w: w, h: h, stride: stride };
+    sendFrame(s, s.frame, true);
     if (workerData.debug) { let nz = 0; for (let i = 3; i < buf.length; i += 4 * 97) if (buf[i]) nz++; s.nz = nz; s.frames = (s.frames || 0) + 1; }
   } else if (m.t === 'audio') {
     const s = srcs.get(m.id); if (!s) return;
@@ -98,10 +98,9 @@ function tick() {
     const per = 1000 / s.fps;
     if (!s.next) s.next = now;
     if (now >= s.next) {
-      /* a ogni battito esce il fotogramma più vecchio della coda; se l'immagine è ferma ripeto l'ultimo
-         solo due volte al secondo: la compressione NDI costa cara e chi riceve tiene comunque l'ultimo fotogramma */
-      if (s.q.length) { const f = s.q.shift(); s.frame = f; sendFrame(s, f, true); }
-      else if (s.frame && now - (s.lastSend || 0) >= 500) sendFrame(s, s.frame, false);
+      /* immagine ferma: ripeto l'ultimo fotogramma solo due volte al secondo (la compressione NDI costa cara,
+         chi riceve tiene comunque l'ultimo fotogramma) */
+      if (s.frame && now - (s.lastSend || 0) >= 500) sendFrame(s, s.frame, false);
       s.next += per;
       if (now - s.next > per * 3) s.next = now + per;           // dopo un blocco non recupera a raffica
     }
@@ -119,13 +118,12 @@ setInterval(() => {
     const per = 1000 / s.fps, big = g.filter(x => x > per * 1.5).length, mean = g.reduce((a, b) => a + b, 0) / g.length;
     const dev = Math.sqrt(g.reduce((a, b) => a + (b - mean) * (b - mean), 0) / g.length);
     post({ t: 'log', msg: s.name + ': ' + (1000 / mean).toFixed(1).replace('.', ',') + ' fotogrammi nuovi al secondo, buchi oltre ' + Math.round(per * 1.5) + ' ms: ' + big +
-      ', irregolarità ' + dev.toFixed(1).replace('.', ',') + ' ms, scartati dalla coda: ' + s.dropped });
-    s.dropped = 0;
+      ', irregolarità ' + dev.toFixed(1).replace('.', ',') + ' ms' });
   });
 }, 30000);
 
 setInterval(() => {
   const st = [];
-  srcs.forEach((s, id) => { st.push({ id: id, name: s.name, conns: s.sender.connections(), sent: s.sent, audio: s.audioSent, w: s.frame ? s.frame.w : 0, h: s.frame ? s.frame.h : 0, nz: s.nz, frames: s.frames, dropped: s.dropped, fresh: s.fresh, q: s.q.length }); });
+  srcs.forEach((s, id) => { st.push({ id: id, name: s.name, conns: s.sender.connections(), sent: s.sent, audio: s.audioSent, w: s.frame ? s.frame.w : 0, h: s.frame ? s.frame.h : 0, nz: s.nz, frames: s.frames, fresh: s.fresh }); });
   post({ t: 'stats', sources: st });
 }, 2000);
