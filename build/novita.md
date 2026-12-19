@@ -1,4 +1,8 @@
 **Novità**
+- Più spazio in altezza: la barra in alto con «Proietta», la versione e il nome della scaletta non c'è più. Questi dati sono nella barra della finestra di Windows: «Proietta 0.14 · nome della scaletta · data di oggi» (la data si aggiorna da sola).
+- Gli indicatori (Proiettore, Rete, Palco, NDI, Suggeritore) e l'orologio sono in cima alla colonna di destra, sopra il monitor.
+
+**Dalla 0.14**
 - Scaletta: «+ Intestazione», «+ File» e «+ YouTube» stanno in una sola fila sotto «Scaletta». Il pulsante «Planning Center» in alto non c'è più.
 - Il riquadro Planning Center sopra la scaletta c'è sempre:
   - con un servizio collegato mostra nome, giorno e titolo, con «⟳ Aggiorna», «⚙ Configura» (account, servizio, scaletta) e «↺ Reset»;

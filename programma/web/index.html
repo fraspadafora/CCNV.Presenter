@@ -85,7 +85,7 @@ button{cursor:pointer}
 @keyframes drift{from{background-position:0% 30%}to{background-position:100% 70%}}
 
 /* ---------- regia ---------- */
-.regia{height:100%;display:grid;grid-template-columns:min(var(--w-side,272px),42vw) minmax(0,1fr) min(var(--w-right,332px),46vw);grid-template-rows:auto minmax(0,1fr) min(var(--h-dock,262px),72vh);grid-template-areas:"top top top" "side center right" "side dock right"}
+.regia{height:100%;display:grid;grid-template-columns:min(var(--w-side,272px),42vw) minmax(0,1fr) min(var(--w-right,332px),46vw);grid-template-rows:minmax(0,1fr) min(var(--h-dock,262px),72vh);grid-template-areas:"side center right" "side dock right"}
 .top{grid-area:top;display:flex;align-items:center;gap:14px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:8px}
 .brand b{font-size:16px;font-weight:600;letter-spacing:.01em}
@@ -93,6 +93,10 @@ button{cursor:pointer}
 .pl-title{flex:1;min-width:120px;background:transparent;border:1px solid transparent;border-radius:6px;padding:5px 8px;font-size:15px;font-weight:500}
 .pl-title:hover,.pl-title:focus{border-color:var(--line);background:var(--bg)}
 .pills{display:flex;gap:6px;flex-wrap:wrap}
+.rtop{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--line);flex:none}
+.rtop .pills{flex:1;min-width:0;gap:4px}
+.rtop .pill{padding:2px 7px;font-size:11.5px;gap:5px}
+.rtop .clock{font-size:14px;margin-left:auto}
 .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);padding:3px 9px;border:1px solid var(--line);border-radius:99px;white-space:nowrap}
 .pill i{width:7px;height:7px;border-radius:50%;background:var(--line)}
 .pill.on{color:var(--text)}
@@ -448,7 +452,8 @@ dialog::backdrop{background:rgba(5,7,10,.72)}
   .top{order:0;position:sticky;top:0;z-index:5;flex-wrap:wrap;gap:6px 10px;padding:8px 12px}
   .top .pills{display:none}
   .right{display:contents}
-  .livebox{order:1;position:sticky;top:var(--topH,46px);z-index:4;background:var(--panel);display:grid;grid-template-columns:minmax(0,46%) minmax(0,1fr);grid-template-areas:"h h" "mon tr" "mon cl" "au au";gap:8px 10px;padding:10px 12px}
+  .rtop{order:0}
+  .livebox{order:1;position:sticky;top:0;z-index:4;background:var(--panel);display:grid;grid-template-columns:minmax(0,46%) minmax(0,1fr);grid-template-areas:"h h" "mon tr" "mon cl" "au au";gap:8px 10px;padding:10px 12px}
   .mon-h{grid-area:h}
   .monbox{grid-area:mon;align-self:start}
   .transport{grid-area:tr}
@@ -2283,10 +2288,8 @@ function mountRegia(root){
   /* barra in alto */
   R.clock=h('span',{class:'clock',text:clockText()});
   R.pills=h('div',{class:'pills'});
-  const top=h('header',{class:'top'},
-    h('div',{class:'brand'},h('b',{text:'Proietta'}),h('small',{text:'versione '+BOOT.info.version})),
-    h('input',{class:'pl-title',id:'pl-title',type:'text','aria-label':'Nome della scaletta',value:S.playlist.title,oninput:e=>{ S.playlist.title=e.target.value; savePl(); }}),
-    R.pills,R.clock);
+  // nome, versione, scaletta e data stanno nella barra della finestra (winTitle); indicatori e orologio in cima alla colonna di destra
+  R.rtop=h('div',{class:'rtop',role:'status','aria-label':'Uscite e ora'},R.pills,R.clock);
 
   /* scaletta e libreria */
   R.pl=h('div',{class:'list'});
@@ -2417,7 +2420,7 @@ function mountRegia(root){
     h('section',{class:'card'},h('h2',{text:'Messaggio per il palco'}),h('div',{class:'bar'},R.msg,R.msgGo)),
     h('section',{class:'card'},h('h2',{text:'Proiezione e uscite'}),R.outs,R.peers),
     h('p',{class:'note',text:'Tasti: → o Spazio avanti, ← indietro, Esc toglie il testo, B nero.'}));
-  const right=h('div',{class:'right'},R.live,extras);
+  const right=h('div',{class:'right'},R.rtop,R.live,extras);
 
   /* navigazione su telefono */
   R.nav=h('nav',{class:'mnav','aria-label':'Sezioni'});
@@ -2425,7 +2428,7 @@ function mountRegia(root){
     R.nav.append(h('button',{dataset:{pane:p[0]},text:p[1],onclick:()=>setPane(p[0])}));
   });
   R.toast=h('div',{class:'toast',role:'status'});
-  root.append(top,side,center,dock,right,splitter('side','Bordo fra scaletta e slide'),splitter('right','Bordo fra slide e monitor'),splitter('dock','Bordo fra slide e strumenti'),R.nav,R.toast);
+  root.append(side,center,dock,right,splitter('side','Bordo fra scaletta e slide'),splitter('right','Bordo fra slide e monitor'),splitter('dock','Bordo fra slide e strumenti'),R.nav,R.toast);
   applySizes();
 
   function setPane(p){
@@ -3596,11 +3599,15 @@ function mountRegia(root){
   }
 
   UI.playlist=renderPlaylist; UI.library=renderLibrary; UI.grid=renderGrid; UI.dock=renderDock; UI.pills=pills; UI.toast=toast;
-  UI.outs=renderOuts; UI.title=()=>{ const i=$('#pl-title'); if(i) i.value=S.playlist.title; };
+  UI.outs=renderOuts;
+  /* titolo della finestra: «Proietta 0.14 · nome della scaletta · sabato 19 dicembre 2026», aggiornato anche a mezzanotte */
+  const winTitle=()=>{ let d=''; try{ d=new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}); }catch(e){}
+    document.title=['Proietta '+BOOT.info.version,S.playlist.title,d].filter(Boolean).join('  ·  '); };
+  UI.title=winTitle; winTitle(); setInterval(winTitle,60000);
   UI.media=()=>{ const it=itemById(S.selId), sub=R.ih.querySelector('.sub'); if(sub&&it&&(it.type==='video'||it.type==='audio')) sub.textContent=itemSub(it); };
   renderPlaylist(); renderLibrary(); renderGrid(); renderDock(); pills(); renderOuts();
   Array.prototype.forEach.call(R.nav.children,b=>b.setAttribute('aria-current',String(b.dataset.pane===S.pane)));
-  const setTop=()=>root.style.setProperty('--topH',Math.round(top.getBoundingClientRect().height)+'px');
+  const setTop=()=>root.style.setProperty('--topH','0px');   // la barra in alto non c'è più
   setTop();
   const mt={l:0,r:0,pl:0,pr:0,tl:0,tr:0,last:0,hl:0,hr:0,htl:0,htr:0,txt:0};
   const dbTxt=x=>x<0.001?'—':(20*Math.log10(x)).toFixed(1).replace('.',',')+' dB';
