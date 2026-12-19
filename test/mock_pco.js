@@ -49,7 +49,7 @@ http.createServer((req,res)=>{
     if(u.searchParams.get('filter')==='past') return send(200,{data:[{type:'Plan',id:'p0',attributes:{dates:'8 novembre 2026',title:'',series_title:'',sort_date:'2026-11-08T10:00:00Z'}}]});
     return send(200,{data:[{type:'Plan',id:'p1',attributes:{dates:'15 novembre 2026',title:'Culto',series_title:'Serie di prova',sort_date:'2026-11-15T10:00:00Z'}},{type:'Plan',id:'p2',attributes:{dates:'22 novembre 2026',title:'',series_title:'',sort_date:'2026-11-22T10:00:00Z'}}]});
   }
-  if((m=/^\/service_types\/(\d+)\/plans\/(\w+)$/.exec(p))) return send(200,{data:{type:'Plan',id:m[2],attributes:{dates:'15 novembre 2026',title:'Culto',series_title:''}}});
+  if((m=/^\/service_types\/(\d+)\/plans\/(\w+)$/.exec(p))) return send(200,{data:{type:'Plan',id:m[2],attributes:{dates:'15 novembre 2026',title:'Culto',series_title:'',sort_date:'2026-11-15T10:00:00Z'}}});
   if((m=/^\/service_types\/(\d+)\/plans\/(\w+)\/items$/.exec(p))){
     const data=[], inc=[];
     items().forEach((it,i)=>{

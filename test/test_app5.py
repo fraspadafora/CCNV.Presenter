@@ -128,7 +128,7 @@ try:
 
     # ---- 6. allineamento con Planning Center
     pg.evaluate("()=>fetch('/api/settings',{method:'PUT',headers:{'X-Proietta':'1','Content-Type':'application/json'},body:JSON.stringify({pco:{appId:'app123',secret:'secret456'}})})"); pg.reload(); pg.wait_for_timeout(900)
-    sync=lambda: (pg.click('text=Planning Center >> nth=0'), pg.wait_for_timeout(500), pg.click('#pco-sync'), pg.wait_for_function("()=>{const p=document.querySelector('dialog[open] progress'); return !!p&&p.hidden}",timeout=60000), pg.wait_for_timeout(300))
+    sync=lambda: (pg.click('#pco-link, #pco-cfg'), pg.wait_for_timeout(500), pg.click('#pco-sync'), pg.wait_for_function("()=>{const p=document.querySelector('dialog[open] progress'); return !!p&&p.hidden}",timeout=60000), pg.wait_for_timeout(300))
     info=lambda: {'stato':pg.inner_text('dialog[open] [role=status]'),'nuovi':len(pg.locator('.sync-list input').all()),'diversi':[(r.locator('strong').inner_text(), r.locator('[aria-pressed=true]').inner_text(), r.locator('.note').inner_text()[:58]) for r in pg.locator('.sync-row').all()],'note':[x.inner_text()[:110] for x in pg.locator('.sync-body > .note, .sync-body > .bar .note').all()],'riepilogo':pg.inner_text('.sync-body + .note')}
     subprocess.check_output(['curl','-s','http://127.0.0.1:4698/_busy?n=2'])
     t0=time.time(); sync(); i=info(); print('6 primo allineamento (%.1fs, con due «rallenta» da Planning Center)'%(time.time()-t0)); [print('   ',k,':',v) for k,v in i.items()]
@@ -150,8 +150,21 @@ try:
     pg.click('#sync-go'); pg.wait_for_timeout(500); lib=kv('lib'); print('  applicato:', toast(), '|', by('Canto nuovo da Planning Center')[0]['sections'], '|', by('Riempitivo 05')[0]['sections'][0]['slides'], by('Riempitivo 05')[0]['pco'].get('keep') is not None)
     sync(); i=info(); print('  quarto allineamento:', i['stato'], i['note'][:1], '| pulsante Applica visibile', pg.is_visible('#sync-go')); pg.click('dialog[open] >> text=Chiudi')
     # scaricare la scaletta dopo l'allineamento non crea doppioni
-    n0=len(kv('lib')); pg.click('text=Planning Center >> nth=0'); pg.wait_for_timeout(600); pg.click('dialog[open] .verse[data-plan="p1"]'); pg.wait_for_timeout(1200); print('  scaletta dopo allineamento:', toast(), '| canti aggiunti', len(kv('lib'))-n0)
+    n0=len(kv('lib')); pg.click('#pco-link, #pco-cfg'); pg.wait_for_timeout(600); pg.click('dialog[open] .verse[data-plan="p1"]'); pg.wait_for_timeout(1200); print('  scaletta dopo allineamento:', toast(), '| canti aggiunti', len(kv('lib'))-n0)
     print('  servizio collegato:', pg.inner_text('.pco-info').replace(chr(10),' | ')); pg.locator('.sec--pl').screenshot(path='/tmp/pco-info.png')
+    # reset di Planning Center: annulla, scollega tenendo i canti, ricollega, scollega togliendo i canti
+    plc=lambda: kv('pl'); npco=lambda: sum(1 for i in plc()['items'] if i.get('pcoItem'))
+    print('  avviso data:', pg.is_visible('.pco-warn'), pg.inner_text('.pco-warn') if pg.is_visible('.pco-warn') else '')
+    pg.click('#pco-reset'); pg.wait_for_timeout(200); print('  conferma reset:', pg.inner_text('.pco-ask').replace(chr(10),' | ')); pg.locator('.sec--pl').screenshot(path='/tmp/pco-reset.png')
+    pg.click('.pco-ask >> text=Annulla'); pg.wait_for_timeout(200); print('  dopo Annulla: pulsanti', pg.is_visible('#pco-cfg'), '| collegata', bool(plc().get('pco')))
+    n1=len(plc()['items']); p1=npco()
+    pg.click('#pco-reset'); pg.click('#pco-reset-tieni'); pg.wait_for_timeout(500)
+    print('  scollega e tieni:', toast(), '| voci', n1, '->', len(plc()['items']), '| ancora da PCO', npco(), '| collegata', bool(plc().get('pco')), '| riquadro', pg.inner_text('.pco-info').replace(chr(10),' | '))
+    pg.click('#pco-link'); pg.wait_for_timeout(600); pg.click('dialog[open] .verse[data-plan="p1"]'); pg.wait_for_timeout(1200)
+    n2=len(plc()['items']); p2=npco()
+    pg.click('#pco-reset'); pg.click('#pco-reset-via'); pg.wait_for_timeout(500)
+    print('  togli i canti:', toast(), '| voci', n2, '->', len(plc()['items']), '| da PCO prima', p2, 'dopo', npco(), '| collegata', bool(plc().get('pco')))
+    pg.locator('.sec--pl').screenshot(path='/tmp/pco-dopo.png')
     pg.screenshot(path='/home/claude/tools/shots/v5-fine.png')
     b.close()
 finally:

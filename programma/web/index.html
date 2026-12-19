@@ -128,6 +128,21 @@ button{cursor:pointer}
 .sec-h span{flex:1}
 .pco-info{display:flex;align-items:center;gap:8px;margin:0 12px 8px;padding:6px 8px 6px 10px;border:1px solid var(--line);border-left:3px solid var(--cue);border-radius:6px;background:var(--panel)}
 .pco-info[hidden]{display:none}
+.pco-info{flex-wrap:wrap}
+.pco-info .pco-txt{flex:1 1 100%}
+.pco-info--off{border-left-color:var(--line)}
+.pco-info--alert{border-left-color:#f5b84a}
+.pco-row{display:flex;gap:6px;flex:1 1 100%}
+.pco-row[hidden]{display:none}
+.pco-row .btn{flex:1 1 auto;white-space:nowrap;padding-left:6px;padding-right:6px;justify-content:center}
+.pco-warn{flex:1 1 100%;display:flex;gap:6px;align-items:flex-start;font-size:12px;line-height:1.35;color:#f5b84a;background:rgba(245,184,74,.1);border-radius:4px;padding:5px 7px}
+.pco-warn[hidden]{display:none}
+.pco-ask{flex:1 1 100%;display:flex;flex-direction:column;gap:6px;font-size:12.5px;line-height:1.35}
+.pco-ask[hidden]{display:none}
+.pco-ask b{font-size:13px}
+.pco-ask .btn{width:100%;justify-content:center}
+.pl-add{display:flex;gap:6px;margin:0 12px 8px}
+.pl-add .btn{flex:1 1 auto;padding-left:6px;padding-right:6px;white-space:nowrap;justify-content:center}
 .pco-info .pco-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .pco-info .pco-k{font:600 10px/1 var(--ui);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .pco-info .pco-n{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1976,8 +1991,9 @@ function pcoLinkRow(){
   if(!l) return;
   P.link.append(h('span',{class:'note',text:'La scaletta aperta è collegata a '+([l.stName,l.dates].filter(Boolean).join(', ')||'una scaletta di Planning Center')+' e si aggiorna da sola ogni 5 minuti.'}),
     h('button',{class:'btn btn--sm',type:'button',text:'Aggiorna adesso',onclick:()=>pcoImport(l.st,l.plan)}),
-    h('button',{class:'btn btn--sm',type:'button',text:'Scollega',onclick:()=>{ delete S.playlist.pco; savePl(); pcoLinkRow(); UI.playlist(); }}));
+    h('button',{class:'btn btn--sm',type:'button',text:'Scollega…',onclick:()=>{ pcoDlg.close(); UI.pcoAskReset(); }}));
 }
+function pcoDay(p){ if(!p||!p.sortDate) return ''; const t=new Date(p.sortDate); if(isNaN(t)) return ''; return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0'); }
 function pcoSig(d){ return JSON.stringify(d.items.map(i=>[i.id,i.type,i.title,i.song?i.song.pcoSong+':'+i.song.pcoArr:''])); }
 function pcoApply(d){
   const old=S.playlist.items, same=!!S.playlist.pco&&S.playlist.pco.plan===d.plan.id;
@@ -2007,7 +2023,7 @@ function pcoApply(d){
   else old.forEach(it=>{ if(!it.pcoItem&&it.type!=='song'&&it.type!=='header') items.push(it); });
   S.playlist.items=items;
   S.playlist.title=[d.plan.title,d.plan.dates].filter(Boolean).join(' · ')||S.playlist.title;
-  S.playlist.pco={st:d.plan.st,stName:d.plan.stName||(S.playlist.pco&&S.playlist.pco.plan===d.plan.id&&S.playlist.pco.stName)||'',plan:d.plan.id,title:d.plan.title||'',dates:d.plan.dates,sig:pcoSig(d)};
+  S.playlist.pco={st:d.plan.st,stName:d.plan.stName||(S.playlist.pco&&S.playlist.pco.plan===d.plan.id&&S.playlist.pco.stName)||'',plan:d.plan.id,title:d.plan.title||'',dates:d.plan.dates,day:pcoDay(d.plan),sig:pcoSig(d)};
   saveLib(); savePl();
   if(!itemById(S.selId)){ const f=items.find(i=>slidesOf(i).length); S.selId=f?f.id:null; }
   refreshLive();
@@ -2044,13 +2060,14 @@ function pcoAuto(){
       if(!cur||cur.plan!==d.plan.id) return;
       if(pcoSig(d)===cur.sig){
         // scalette collegate prima della 0.12: completo il nome del servizio senza toccare la scaletta
-        if(d.plan.stName&&(cur.stName!==d.plan.stName||cur.title!==(d.plan.title||''))){ cur.stName=d.plan.stName; cur.title=d.plan.title||''; savePl(); UI.playlist(); }
+        const day=pcoDay(d.plan);
+        if((d.plan.stName&&(cur.stName!==d.plan.stName||cur.title!==(d.plan.title||'')))||(day&&cur.day!==day)){ cur.stName=d.plan.stName||cur.stName; cur.title=d.plan.title||''; if(day) cur.day=day; savePl(); UI.playlist(); }
         return;
       }
       pcoApply(d); pushOut(); UI.toast('Scaletta aggiornata da Planning Center.');
     }).catch(()=>{});
   };
-  if(S.playlist.pco&&!S.playlist.pco.stName) setTimeout(check,3000);
+  if(S.playlist.pco&&(!S.playlist.pco.stName||!S.playlist.pco.day)) setTimeout(check,3000);
   pcoTimer=setInterval(check,(+window.PROIETTA_PCO_MS)||5*60000);
 }
 
@@ -2275,8 +2292,14 @@ function mountRegia(root){
   R.pl=h('div',{class:'list'});
   R.pcoNow=h('button',{class:'btn btn--sm btn--cue',type:'button',hidden:true,text:'⟳ Aggiorna',onclick:()=>pcoRefresh(R.pcoNow)});
   R.pcoName=h('span',{class:'pco-n'}); R.pcoDate=h('span',{class:'pco-d'});
-  R.pcoInfo=h('div',{class:'pco-info',hidden:true,role:'group','aria-label':'Servizio di Planning Center collegato'},
-    h('div',{class:'pco-txt'},h('span',{class:'pco-k',text:'Planning Center'}),R.pcoName,R.pcoDate),R.pcoNow);
+  R.pcoWarn=h('div',{class:'pco-warn',role:'alert',hidden:true});
+  R.pcoCfg=h('button',{class:'btn btn--sm',type:'button',id:'pco-cfg',text:'⚙ Configura',title:'Account, servizio e scaletta di Planning Center',onclick:()=>openPco()});
+  R.pcoReset=h('button',{class:'btn btn--sm',type:'button',id:'pco-reset',text:'↺ Reset',title:'Scollega la scaletta da Planning Center',onclick:()=>{ R.pcoAsk=true; pcoBox(); }});
+  R.pcoLink=h('button',{class:'btn btn--sm btn--cue',type:'button',id:'pco-link',text:'Collega…',onclick:()=>openPco()});
+  R.pcoRow=h('div',{class:'pco-row'});
+  R.pcoAskBox=h('div',{class:'pco-ask',hidden:true});
+  R.pcoInfo=h('div',{class:'pco-info',role:'group','aria-label':'Planning Center'},
+    h('div',{class:'pco-txt'},h('span',{class:'pco-k',text:'Planning Center'}),R.pcoName,R.pcoDate),R.pcoWarn,R.pcoRow,R.pcoAskBox);
   R.lib=h('div',{class:'list'});
   R.q=h('input',{class:'search',id:'lib-q',type:'search',placeholder:'Cerca per nome o testo','aria-label':'Cerca nella libreria',oninput:()=>renderLibrary()});
   R.cat=h('select',{id:'lib-cat','aria-label':'Categoria della libreria',onchange:e=>{
@@ -2291,7 +2314,8 @@ function mountRegia(root){
   }},SORTS.map(x=>h('option',{value:x[0],text:x[1]})));
   const side=h('aside',{class:'side'},
     h('section',{class:'sec sec--pl'},
-      h('div',{class:'sec-h'},h('span',{text:'Scaletta'}),h('button',{class:'btn btn--sm',text:'+ Intestazione',onclick:()=>{ S.playlist.items.push({id:uid(),type:'header',title:'Nuova sezione'}); savePl(); renderPlaylist(); }}),
+      h('div',{class:'sec-h'},h('span',{text:'Scaletta'})),
+      h('div',{class:'pl-add'},h('button',{class:'btn btn--sm',text:'+ Intestazione',onclick:()=>{ S.playlist.items.push({id:uid(),type:'header',title:'Nuova sezione'}); savePl(); renderPlaylist(); }}),
         h('label',{class:'btn btn--sm filebtn'},'+ File',h('input',{class:'vh',id:'pl-media',type:'file',accept:'video/*,audio/*,image/*',multiple:true,onchange:e=>{
           const fs=Array.prototype.slice.call(e.target.files); if(!fs.length) return;
           e.target.value='';
@@ -2302,8 +2326,7 @@ function mountRegia(root){
             toast(skipped?(skipped===1?'Un file saltato: non è un video, un audio o un’immagine.':skipped+' file saltati: non sono video, audio o immagini.'):'Aggiunto alla scaletta');
           });
         }})),
-        h('button',{class:'btn btn--sm',type:'button',text:'+ YouTube',onclick:()=>openYt()}),
-        h('button',{class:'btn btn--sm',type:'button',text:'Planning Center',onclick:()=>openPco()})),
+        h('button',{class:'btn btn--sm',type:'button',text:'+ YouTube',onclick:()=>openYt()})),
       R.pcoInfo,
       R.pl),
     splitter('lib','Bordo fra scaletta e libreria'),
@@ -2447,15 +2470,58 @@ function mountRegia(root){
     playerVol(); saveUiSoon();
     if(!volT) volT=requestAnimationFrame(()=>{ volT=0; pushOut(); });
   }
-  function renderPlaylist(){
+  /* riquadro di Planning Center sopra la scaletta: servizio collegato, avviso se non è di oggi, Aggiorna / Configura / Reset */
+  const dayKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  const dayName=k=>{ try{ return new Date(k+'T12:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'}); }catch(e){ return k; } };
+  function pcoBox(){
     const pl=S.playlist.pco;
-    R.pcoInfo.hidden=!pl; R.pcoNow.hidden=!(pl&&BOOT.info.pco);
+    if(!pl) R.pcoAsk=false;
+    R.pcoInfo.classList.toggle('pco-info--off',!pl);
+    R.pcoName.textContent=pl?(pl.stName||'Servizio collegato'):'Nessun servizio collegato';
+    R.pcoDate.textContent=pl?([pl.day?dayName(pl.day):pl.dates,pl.title].filter(Boolean).join(' · ')||'Scaletta di Planning Center'):'Scarica la scaletta di un culto';
+    R.pcoInfo.title=pl?(pl.stName?pl.stName+' — ':'')+R.pcoDate.textContent:'';
+    // avviso: il servizio non è di oggi
+    const today=dayKey(new Date()), off=!!(pl&&pl.day&&pl.day!==today);
+    R.pcoInfo.classList.toggle('pco-info--alert',off&&!R.pcoAsk);
+    R.pcoWarn.hidden=!off||!!R.pcoAsk;
+    if(off) R.pcoWarn.replaceChildren(h('span',{'aria-hidden':'true',text:'⚠'}),h('span',null,'Questo servizio è di ',h('b',{text:dayName(pl.day)}),', oggi è '+dayName(today)+'. Controlla di aver scelto il culto giusto.'));
+    // pulsanti
     if(pl){
-      R.pcoName.textContent=pl.stName||'Servizio collegato';
-      R.pcoDate.textContent=[pl.dates,pl.title].filter(Boolean).join(' · ')||'Scaletta di Planning Center';
-      R.pcoInfo.title=(pl.stName?pl.stName+' — ':'')+R.pcoDate.textContent;
+      R.pcoNow.hidden=!BOOT.info.pco;
       R.pcoNow.title='Scarica adesso le modifiche di questo servizio: '+[pl.stName,pl.dates].filter(Boolean).join(', ');
+      R.pcoRow.replaceChildren(R.pcoNow,R.pcoCfg,R.pcoReset);
+    }else R.pcoRow.replaceChildren(R.pcoLink);
+    R.pcoRow.hidden=!!R.pcoAsk;
+    // conferma del reset, dentro il riquadro
+    R.pcoAskBox.hidden=!R.pcoAsk;
+    if(R.pcoAsk&&pl){
+      const its=S.playlist.items.filter(i=>i.pcoItem), songs=its.filter(i=>i.type==='song').length;
+      const close=()=>{ R.pcoAsk=false; pcoBox(); };
+      R.pcoAskBox.replaceChildren(
+        h('b',{text:'Reset di Planning Center'}),
+        h('span',{text:'La scaletta non sarà più collegata a «'+(pl.stName||'questo servizio')+'». '+(songs?'Cosa faccio con '+(songs===1?'il canto scaricato':'i '+songs+' canti scaricati')+' da Planning Center?'+(its.length>songs?' Togliendoli vanno via anche le intestazioni arrivate da Planning Center; restano le voci aggiunte a mano.':''):'')}),
+        songs?h('button',{class:'btn btn--sm btn--danger',type:'button',id:'pco-reset-via',text:'Togli anche i canti dalla scaletta',onclick:()=>pcoReset(true)}):null,
+        h('button',{class:'btn btn--sm'+(songs?'':' btn--cue'),type:'button',id:'pco-reset-tieni',text:songs?'Scollega e tieni i canti':'Scollega',onclick:()=>pcoReset(false)}),
+        h('button',{class:'btn btn--sm btn--ghost',type:'button',text:'Annulla',onclick:close}));
     }
+  }
+  function pcoReset(drop){
+    const pl=S.playlist.pco; if(!pl) return;
+    let n=0;
+    if(drop){
+      // via i canti e le intestazioni arrivati da Planning Center; restano le cose aggiunte a mano (e i canti restano in libreria)
+      const keep=S.playlist.items.filter(i=>!i.pcoItem); n=S.playlist.items.filter(i=>i.pcoItem&&i.type==='song').length; var nh=S.playlist.items.length-keep.length-n;
+      S.playlist.items=keep;
+      if(!itemById(S.selId)) S.selId=null;
+    }else S.playlist.items.forEach(i=>{ delete i.pcoItem; });          // restano come voci normali della scaletta
+    delete S.playlist.pco; R.pcoAsk=false;
+    savePl(); pushOut(); renderPlaylist(); renderGrid(); UI.title();
+    toast(drop?'Scaletta scollegata da Planning Center: '+(n===1?'tolto 1 canto':'tolti '+n+' canti')+(nh?(nh===1?' e 1 intestazione':' e '+nh+' intestazioni'):'')+'.':'Scaletta scollegata da Planning Center: i canti restano.');
+  }
+  setInterval(()=>{ if(R.pcoInfo&&S.playlist.pco&&S.playlist.pco.day) pcoBox(); },60000);
+  UI.pcoAskReset=()=>{ R.pcoAsk=true; pcoBox(); R.pcoInfo.scrollIntoView({block:'nearest'}); };   // l'avviso segue il cambio di giorno
+  function renderPlaylist(){
+    pcoBox();
     R.pl.replaceChildren();
     const items=S.playlist.items;
     if(!items.length) R.pl.append(h('p',{class:'empty',text:'La scaletta è vuota. Aggiungi un canto dalla libreria con il pulsante +, un file, oppure scaricala da Planning Center.'}));

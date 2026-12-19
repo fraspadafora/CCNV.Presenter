@@ -1,3 +1,12 @@
+**Novità**
+- Scaletta: «+ Intestazione», «+ File» e «+ YouTube» stanno in una sola fila sotto «Scaletta». Il pulsante «Planning Center» in alto non c'è più.
+- Il riquadro Planning Center sopra la scaletta c'è sempre:
+  - con un servizio collegato mostra nome, giorno e titolo, con «⟳ Aggiorna», «⚙ Configura» (account, servizio, scaletta) e «↺ Reset»;
+  - senza servizio collegato c'è «Collega…».
+- Avviso giallo se il giorno del servizio non è oggi («Questo servizio è di domenica 20 dicembre, oggi è sabato 19…»). Sparisce da solo quando il giorno combacia.
+- «↺ Reset» scollega la scaletta da Planning Center, dopo una conferma dentro il riquadro: «Togli anche i canti dalla scaletta» (vanno via i canti e le intestazioni arrivati da Planning Center; restano le voci aggiunte a mano, e i canti restano in libreria) oppure «Scollega e tieni i canti».
+
+**Dalla 0.13.3**
 **Correzioni**
 - Uscita NDI: ogni fotogramma del video parte appena è pronto. La coda a ritmo fisso della 0.13.2, sul PC Windows, restava indietro (il timer di Windows va a passi di circa 15 ms) e scartava qualche fotogramma; ora nessuno si perde.
 
