@@ -59,10 +59,11 @@ parentPort.on('message', m => {
   else if (m.t === 'close') close(m.id);
   else if (m.t === 'frame') {
     const s = srcs.get(m.id); if (!s) return;
-    let buf = Buffer.from(m.buf), w = m.w, h = m.h;
-    if ((w !== 1920 || h !== 1080) && w >= 1800 && h >= 1000) { buf = fit(buf, w, h, 1920, 1080); w = 1920; h = 1080; }
+    let buf = Buffer.from(m.buf), w = m.w, h = m.h, stride = w * 4;
+    if (w >= 1920 && h >= 1080) { w = 1920; h = 1080; }                   // più grande (1924×1086 su Windows): basta il passo di riga, niente copia
+    else if (w >= 1800 && h >= 1000) { buf = fit(buf, w, h, 1920, 1080); w = 1920; h = 1080; stride = w * 4; }
     if (s.alpha) unpremultiply(buf);
-    s.frame = buf; s.w = w; s.h = h;
+    s.frame = buf; s.w = w; s.h = h; s.stride = stride; s.fresh = true;
     if (workerData.debug) { let nz = 0; for (let i = 3; i < buf.length; i += 4 * 97) if (buf[i]) nz++; s.nz = nz; s.frames = (s.frames || 0) + 1; }
   } else if (m.t === 'audio') {
     const s = srcs.get(m.id); if (!s) return;
@@ -84,7 +85,12 @@ function tick() {
     const per = 1000 / s.fps;
     if (!s.next) s.next = now;
     if (now >= s.next) {
-      if (s.frame) { try { s.sender.video(s.frame, s.w, s.h, s.alpha, s.fps, 1); s.sent++; } catch (e) {} }
+      /* un fotogramma nuovo parte subito; se l'immagine è ferma lo ripeto solo due volte al secondo:
+         la compressione NDI costa cara e chi riceve tiene comunque l'ultimo fotogramma */
+      if (s.frame && (s.fresh || now - (s.lastSend || 0) >= 500)) {
+        try { s.sender.video(s.frame, s.w, s.h, s.alpha, s.fps, 1, s.stride); s.sent++; } catch (e) {}
+        s.fresh = false; s.lastSend = now;
+      }
       s.next += per;
       if (now - s.next > per * 3) s.next = now + per;           // dopo un blocco non recupera a raffica
     }

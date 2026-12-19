@@ -118,7 +118,7 @@ try:
     v=pg.evaluate("()=>{const x=document.querySelector('.mon video'); return [x.muted,x.paused,+x.currentTime.toFixed(1)]}"); print('  video nella regia (audio dalla regia):', lv(), v)
     main=ctx.new_page(); watch(main,'main'); main.goto(url+'/?main=1#uscita'); main.wait_for_timeout(600)
     pg.bring_to_front(); pg.click('.media >> text=Ricomincia'); pg.wait_for_timeout(1800)
-    v=pg.evaluate("()=>{const x=document.querySelector('.mon video'); return [x.muted,x.paused]}"); mv=main.evaluate("()=>{const x=document.querySelector('video'); return [x.muted,x.paused,+x.currentTime.toFixed(1)]}")
+    v=pg.evaluate("()=>{const x=document.querySelector('.mon video'); return x?[x.muted,x.paused]:(document.querySelector('.mon .mon-lite')?'anteprima ferma':null)}"); mv=main.evaluate("()=>{const x=document.querySelector('video'); return [x.muted,x.paused,+x.currentTime.toFixed(1)]}")
     print('  video con il proiettore (audio dal proiettore): regia', lv(), v, '| proiettore', mv)
     pg.click('#au-meter'); pg.wait_for_timeout(700); print('  barre spente:', lv(), kv('ui').get('meter'), '| il video continua', main.evaluate("()=>!document.querySelector('video').paused"))
     pg.click('#au-meter'); pg.click('.media >> text=Ricomincia'); pg.wait_for_timeout(1500); print('  riaccese:', lv())

@@ -1,4 +1,14 @@
 **Novità**
+- Meno lavoro per il computer mentre va un video:
+  - nel monitor della regia il video in onda resta un'immagine ferma quando la finestra del proiettore è aperta, così il video non viene decodificato una volta in più (si cambia in Strumenti → Aspetto → «Monitor della regia»);
+  - l'uscita NDI non copia più ogni fotogramma due volte;
+  - quando l'immagine è ferma, NDI la ripete 2 volte al secondo invece di 30.
+- Accanto alle barre del livello audio c'è il valore del picco in dB, per ciascun canale: giallo da -6 dB, rosso da -1 dB.
+- Scheda Audio:
+  - il tono di prova si può togliere con la ×, e rimettere con «Rimetti il tono di prova»;
+  - «Riproduzione» sceglie cosa succede alla fine di un brano: un brano e basta, tutta la lista una volta, ripeti il brano, ripeti tutta la lista, oppure casuale senza fermarsi.
+
+**Dalla 0.11.2**
 - La scheda «Ingressi Dante» ora si chiama «Suggeritore Canti», con il suggeritore in cima e sotto l'ingresso da Dante e la registrazione.
 
 **Dalla 0.11 e 0.11.1**

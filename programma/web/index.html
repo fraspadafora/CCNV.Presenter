@@ -33,6 +33,11 @@ button{cursor:pointer}
 .st-bg,.st-video,.st-black{position:absolute;inset:0}
 .st-video video,.st-video img,.st-video iframe{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;border:0}
 .st-video iframe{pointer-events:none}
+.st-video .mon-lite{position:absolute;inset:0;background:#000}
+.mon-lite-tag{position:absolute;left:6px;bottom:6px;font:600 11px/1.2 var(--ui);color:#fff;background:rgba(0,0,0,.7);padding:3px 8px;border-radius:4px}
+.meter{display:grid;grid-template-columns:auto 1fr 4.6em;gap:3px 6px;align-items:center}
+.meter .db{font:500 11px/1 var(--mono);text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+.meter .db.hot{color:#f5b84a}.meter .db.clip{color:var(--live);font-weight:700}
 .st-blk{margin:0 0 .8em;break-inside:avoid}
 .st-blk:last-child{margin-bottom:0}
 .st-lines.cols{column-count:2;column-gap:7%}
@@ -219,7 +224,6 @@ input[type=range]{accent-color:var(--cue);min-width:90px}
 .livebox.on .mon{border-color:var(--live)}
 .mon .stage{border-radius:0}
 .monbox{display:flex;flex-direction:column;gap:6px}
-.meter{display:grid;grid-template-columns:auto 1fr;gap:3px 6px;align-items:center}
 .meter .lab{font:500 11px/1 var(--mono)}
 .meter.idle{opacity:.5}
 .btn--live{background:var(--live);border-color:var(--live);color:#fff}
@@ -1043,12 +1047,18 @@ window.addEventListener('message',e=>{
 });
 function ytSend(f,func,args){ try{ f.el.contentWindow.postMessage(JSON.stringify({event:'command',func:func,args:args||[]}),'*'); }catch(e){} }
 function paintMedia(el,v,o,out){
-  const k=v?v.id+':'+v.run:'';
+  const lite=!!(o.lite&&v&&v.kind==='video');
+  const k=v?v.id+':'+v.run+(lite?':ferma':''):'';
   if(el._vd!==k){
     if(el._yt){ const i=YT.indexOf(el._yt); if(i>=0) YT.splice(i,1); }
     el._vd=k; el._vEl=null; el._yt=null; el._vRev=null; el._snd=null; el._sink=null;
     let n=null;
     if(v&&v.kind==='image') n=h('img',{src:v.url,alt:''});
+    else if(lite){
+      /* monitor della regia leggero: il video lo decodificano già proiettore e NDI, qui basta un'immagine ferma */
+      const m=S.videos&&S.videos[v.id];
+      n=h('div',{class:'mon-lite'},m&&m.thumb?h('img',{src:m.thumb,alt:''}):null,h('span',{class:'mon-lite-tag',text:'▶ anteprima ferma'}));
+    }
     else if(v&&v.kind==='video'){
       n=h('video',{src:v.url,playsInline:true,preload:'auto'});
       n.muted=!o.sound;
@@ -1386,7 +1396,25 @@ function toneUrl(){
   for(let i=0;i<n;i++){ const env=Math.min(1,i/2000,(n-i)/2000); dv.setInt16(44+i*2,Math.round(Math.sin(2*Math.PI*440*i/sr)*0.25*env*32767),true); }
   return URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
 }
-try{ S.audio.tracks.unshift({id:'tono',name:'Tono di prova 440 Hz',url:toneUrl(),dur:6,fixed:true}); }catch(e){}
+function addTone(){ try{ if(!S.audio.tracks.some(t=>t.id==='tono')) S.audio.tracks.unshift({id:'tono',name:'Tono di prova 440 Hz',url:toneUrl(),dur:6,fixed:true}); }catch(e){} }
+if(!S.ui.noTone) addTone();
+/* modalità di riproduzione dei brani */
+const AU_MODES=[['uno','Un brano e basta'],['tutti','Tutta la lista, una volta'],['ripeti1','Ripeti il brano'],['ripeti','Ripeti tutta la lista'],['casuale','Casuale, senza fermarsi']];
+const auMode=()=>AU_MODES.some(m=>m[0]===S.ui.auMode)?S.ui.auMode:'uno';
+function auNext(){
+  const a=S.audio, mode=auMode(), list=a.tracks.map((t,i)=>i).filter(i=>a.tracks[i].id!=='tono');   // il tono di prova non entra nella lista
+  if(mode==='uno'||!list.length) return -1;
+  if(mode==='casuale'){
+    if(list.length===1) return list[0];
+    a.bag=(a.bag||[]).filter(i=>list.indexOf(i)>=0&&i!==a.cur);
+    if(!a.bag.length){ a.bag=list.filter(i=>i!==a.cur); for(let i=a.bag.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)), x=a.bag[i]; a.bag[i]=a.bag[j]; a.bag[j]=x; } }
+    return a.bag.shift();
+  }
+  const pos=list.indexOf(a.cur);
+  if(pos<0) return mode==='ripeti'?list[0]:-1;
+  if(pos<list.length-1) return list[pos+1];
+  return mode==='ripeti'?list[0]:-1;
+}
 function fmtDur(s){ if(!isFinite(s)||s<0) return '--:--'; s=Math.round(s); return Math.floor(s/60)+':'+pad(s%60); }
 function playerVol(){
   const t=S.audio.tracks[S.audio.cur], a=S.ui.auVol==null?1:clamp01(S.ui.auVol);
@@ -1395,14 +1423,14 @@ function playerVol(){
 }
 function playTrack(i){
   const a=S.audio, t=a.tracks[i]; if(!t) return;
-  a.cur=i; player.src=t.url; playerVol();
+  a.cur=i; player.loop=auMode()==='ripeti1'; player.src=t.url; playerVol();
   const p=player.play(); if(p&&p.catch) p.catch(()=>{});
   if(A) A.sync(true);
 }
 function stopAudio(){ player.pause(); try{ player.currentTime=0; }catch(e){} S.audio.cur=-1; if(A) A.sync(true); }
 ['timeupdate','play','pause'].forEach(ev=>player.addEventListener(ev,()=>{ if(A) A.sync(false); }));
 player.addEventListener('loadedmetadata',()=>{ const t=S.audio.tracks[S.audio.cur]; if(t&&isFinite(player.duration)) t.dur=player.duration; if(A) A.sync(true); });
-player.addEventListener('ended',()=>{ const a=S.audio; if(a.seq&&a.cur>=0&&a.cur<a.tracks.length-1) playTrack(a.cur+1); else { a.cur=-1; if(A) A.sync(true); } });
+player.addEventListener('ended',()=>{ const a=S.audio, n=a.cur>=0?auNext():-1; if(n>=0) playTrack(n); else { a.cur=-1; if(A) A.sync(true); } });
 
 /* ---------- livello dell'audio in uscita: ascolta una copia del suono, senza cambiarne il percorso ---------- */
 const Meter=(function(){
@@ -2209,9 +2237,10 @@ function mountRegia(root){
   R.au=h('div',{class:'aubar',hidden:true},h('span',{class:'lab',text:'Audio'}),R.auName,R.auTime,
     h('button',{class:'btn btn--sm',type:'button',text:'Ferma',onclick:stopAudio}));
   R.mL=h('i'); R.mR=h('i'); R.pL=h('b'); R.pR=h('b');
-  R.meter=h('div',{class:'meter idle',role:'img','aria-label':'Livello dell’audio in uscita, canale sinistro e destro',hidden:S.ui.meter===false},
-    h('span',{class:'lab',text:'S'}),h('div',{class:'mbar'},R.mL,R.pL),
-    h('span',{class:'lab',text:'D'}),h('div',{class:'mbar'},R.mR,R.pR));
+  R.dL=h('span',{class:'db',text:'—'}); R.dR=h('span',{class:'db',text:'—'});
+  R.meter=h('div',{class:'meter idle',role:'img','aria-label':'Livello dell’audio in uscita, canale sinistro e destro',hidden:S.ui.meter===false,title:'Picco degli ultimi istanti in dBFS: 0 dB è il massimo prima della distorsione'},
+    h('span',{class:'lab',text:'S'}),h('div',{class:'mbar'},R.mL,R.pL),R.dL,
+    h('span',{class:'lab',text:'D'}),h('div',{class:'mbar'},R.mR,R.pR),R.dR);
   R.vol=h('input',{type:'range',id:'out-vol',min:0,max:100,step:1,value:Math.round((S.ui.vol==null?1:S.ui.vol)*100),'aria-label':'Volume d’uscita',
     oninput:e=>{ S.ui.vol=+e.target.value/100; volRow(); outVolChanged(); }});
   R.volPct=h('output',{class:'vol-pct',for:'out-vol'});
@@ -2997,7 +3026,13 @@ function mountRegia(root){
     const now=h('div',{class:'au-now'}), time=h('span',{class:'au-time'});
     const seek=h('input',{type:'range',id:'au-seek','aria-label':'Posizione nel brano',min:0,max:1000,step:1,value:0,oninput:e=>{ if(isFinite(player.duration)) player.currentTime=player.duration*e.target.value/1000; }});
     const vol=h('input',{type:'range',id:'au-vol','aria-label':'Volume dei brani',min:0,max:1,step:0.01,value:S.ui.auVol==null?1:S.ui.auVol,oninput:e=>{ S.ui.auVol=+e.target.value; playerVol(); saveUiSoon(); }});
-    const list=h('div',{class:'tracks'});
+    const list=h('div',{class:'tracks'}), toneSlot=h('span');
+    function toneBox(){
+      toneSlot.replaceChildren();
+      if(S.ui.noTone) toneSlot.append(h('button',{class:'btn btn--sm',type:'button',id:'au-tone',text:'Rimetti il tono di prova',onclick:()=>{
+        S.ui.noTone=false; saveUiSoon(); addTone(); if(a.cur>=0) a.cur++; tracks(); toneBox();
+      }}));
+    }
     const sinkBox=h('div',{class:'bar'});
     function tracks(){
       list.replaceChildren();
@@ -3008,9 +3043,11 @@ function mountRegia(root){
             h('button',{class:'ic',type:'button',title:'Aggiungi alla scaletta','aria-label':'Aggiungi '+t.name+' alla scaletta',text:'+',onclick:()=>{
               S.playlist.items.push({id:uid(),type:'audio',mediaId:t.id,name:t.name}); savePl(); renderPlaylist(); toast('Aggiunto alla scaletta');
             }}),
-            t.fixed?null:h('button',{class:'ic',type:'button',title:'Togli dalla lista','aria-label':'Togli '+t.name,text:'×',onclick:()=>{
+            h('button',{class:'ic',type:'button',title:'Togli dalla lista','aria-label':'Togli '+t.name,text:'×',onclick:()=>{
               if(a.cur===i) stopAudio(); else if(a.cur>i) a.cur--;
-              a.tracks.splice(i,1); api('DELETE','/api/media/'+t.id).catch(()=>{}); tracks(); renderPlaylist(); renderLibrary(); renderGrid();
+              a.tracks.splice(i,1);
+              if(t.id==='tono'){ S.ui.noTone=true; saveUiSoon(); toast('Tono di prova tolto. Si può rimettere con il pulsante in fondo.'); tracks(); toneBox(); return; }
+              api('DELETE','/api/media/'+t.id).catch(()=>{}); tracks(); renderPlaylist(); renderLibrary(); renderGrid();
             }}))));
       });
     }
@@ -3070,12 +3107,14 @@ function mountRegia(root){
     p.append(
       h('div',{class:'bar'},play,h('button',{class:'btn',type:'button',text:'Ferma',onclick:stopAudio}),now,time),
       h('div',{class:'bar'},seek,h('label',{class:'lab',for:'au-vol',text:'Volume'}),vol,
-        h('button',{class:'btn btn--sm',type:'button','aria-pressed':String(a.seq),text:'In sequenza',onclick:e=>{ a.seq=!a.seq; e.currentTarget.setAttribute('aria-pressed',String(a.seq)); }})),
+        h('label',{class:'lab',for:'au-mode',text:'Riproduzione'}),
+        h('select',{id:'au-mode',title:'Cosa succede quando finisce un brano',onchange:e=>{ S.ui.auMode=e.target.value; saveUiSoon(); player.loop=auMode()==='ripeti1'; a.bag=[]; }},
+          ...AU_MODES.map(m=>h('option',{value:m[0],text:m[1],selected:m[0]===auMode()})))),
       list,
       h('div',{class:'bar'},h('label',{class:'btn filebtn'},'+ Aggiungi brani',h('input',{class:'vh',id:'au-file',type:'file',accept:'audio/*',multiple:true,onchange:e=>{
         Promise.all(Array.prototype.map.call(e.target.files,f=>addMedia(f,null,['audio']))).then(()=>{ tracks(); renderLibrary(); });
         e.target.value='';
-      }}))),
+      }})),toneSlot),
       sinkBox,
       h('div',{class:'bar'},h('button',{class:'btn btn--sm',type:'button',id:'au-meter','aria-pressed':String(S.ui.meter!==false),text:'Barre del livello audio',onclick:e=>{
         const now=S.ui.meter===false;
@@ -3084,7 +3123,7 @@ function mountRegia(root){
         if(now&&!player._rsrc) Meter.attach(player); else if(!now) Meter.off();
         R.meter.hidden=!now; pushOut();
       }}),h('span',{class:'note',text:'Mostrano sotto il monitor il livello di brani e video. Per i video di YouTube non sono disponibili.'})));
-    A.sync(true); sinks(); loadSinks();
+    A.sync(true); sinks(); loadSinks(); toneBox();
   }
 
   /* --- ingresso da Dante: livelli dei canali e registrazione per le prove --- */
@@ -3285,6 +3324,12 @@ function mountRegia(root){
   }
 
   /* --- strumenti: aspetto del testo --- */
+  function monLiteBox(p){
+    p.append(h('h3',{class:'out-h',text:'Monitor della regia'}),
+      h('label',{class:'chk'},h('input',{type:'checkbox',id:'mon-lite',checked:S.ui.monLite!==false,onchange:e=>{ S.ui.monLite=e.target.checked; saveUiSoon(); if(V) V.update(); }}),
+        ' Video in onda con l’anteprima ferma (consuma meno, scalda meno il computer)'),
+      h('p',{class:'note',text:'Il video continua a scorrere sul proiettore e in NDI; nel monitor della regia resta un’immagine ferma con il tempo che scorre nella scheda del video. Vale quando la finestra del proiettore è aperta: senza proiettore il suono esce dalla regia e il video si vede comunque.'}));
+  }
   function panelTheme(p){
     const t=S.theme;
     const set=(k,v)=>{ t[k]=v; saveTheme(); restyleAll(); pushOut(); };
@@ -3356,7 +3401,7 @@ function mountRegia(root){
     Array.prototype.forEach.call(R.tabs.children,b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.dockTab)));
     R.panel.replaceChildren();
     R.panel.setAttribute('aria-labelledby','tab-'+S.dockTab);
-    ({sfondi:panelBgs,bibbia:panelBible,audio:panelAudio,ingressi:panelIn,aspetto:panelTheme,logo:panelLogo,programma:panelProgram})[S.dockTab](R.panel);
+    ({sfondi:panelBgs,bibbia:panelBible,audio:panelAudio,ingressi:panelIn,aspetto:p=>{ panelTheme(p); monLiteBox(p); },logo:panelLogo,programma:panelProgram})[S.dockTab](R.panel);
   }
 
   UI.playlist=renderPlaylist; UI.library=renderLibrary; UI.grid=renderGrid; UI.dock=renderDock; UI.pills=pills; UI.toast=toast;
@@ -3366,7 +3411,9 @@ function mountRegia(root){
   Array.prototype.forEach.call(R.nav.children,b=>b.setAttribute('aria-current',String(b.dataset.pane===S.pane)));
   const setTop=()=>root.style.setProperty('--topH',Math.round(top.getBoundingClientRect().height)+'px');
   setTop();
-  const mt={l:0,r:0,pl:0,pr:0,tl:0,tr:0,last:0};
+  const mt={l:0,r:0,pl:0,pr:0,tl:0,tr:0,last:0,hl:0,hr:0,htl:0,htr:0,txt:0};
+  const dbTxt=x=>x<0.001?'—':(20*Math.log10(x)).toFixed(1).replace('.',',')+' dB';
+  const dbCls=(el,x)=>{ el.classList.toggle('clip',x>=0.891); el.classList.toggle('hot',x>=0.5&&x<0.891); };
   const pct=x=>x<=0.001?0:Math.max(0,Math.min(100,(20*Math.log10(x)+60)/60*100));
   function drawMeter(now){
     if(!R.meter.isConnected) return;
@@ -3374,6 +3421,10 @@ function mountRegia(root){
     if(R.meter.hidden||now-mt.last<33) return;
     const dt=Math.min(200,now-mt.last); mt.last=now;
     const v=Meter.levels(), a=pct(v[0]), b=pct(v[1]), fall=dt*0.05;
+    // valore numerico: picco tenuto per 1,5 secondi, scritto 4 volte al secondo perché si riesca a leggere
+    if(v[0]>=mt.hl||now-mt.htl>1500){ mt.hl=v[0]; mt.htl=now; }
+    if(v[1]>=mt.hr||now-mt.htr>1500){ mt.hr=v[1]; mt.htr=now; }
+    if(now-mt.txt>250){ mt.txt=now; R.dL.textContent=dbTxt(mt.hl); R.dR.textContent=dbTxt(mt.hr); dbCls(R.dL,mt.hl); dbCls(R.dR,mt.hr); }
     mt.l=a>mt.l?a:Math.max(a,mt.l-fall); mt.r=b>mt.r?b:Math.max(b,mt.r-fall);
     if(mt.l>=mt.pl){ mt.pl=mt.l; mt.tl=now; } else if(now-mt.tl>1200) mt.pl=Math.max(mt.l,mt.pl-fall);
     if(mt.r>=mt.pr){ mt.pr=mt.r; mt.tr=now; } else if(now-mt.tr>1200) mt.pr=Math.max(mt.r,mt.pr-fall);
@@ -3387,7 +3438,7 @@ function mountRegia(root){
   return {
     update(){
       const o=S.out, on=o.textOn&&!!o.text, vid=!!o.media;
-      paintStage(R.mon,o,{anim:true,live:true,sound:o.audioAt!=='main'});
+      paintStage(R.mon,o,{anim:true,live:true,sound:o.audioAt!=='main',lite:o.audioAt==='main'&&S.ui.monLite!==false});
       R.live.classList.toggle('on',(on||vid)&&!o.black);
       R.tally.textContent=o.black?'Nero':vid?(o.media.kind==='image'?'Immagine in onda':'Video in onda'):on?'In onda':'Nessun testo';
       R.monLab.textContent=vid?o.media.name:on?(o.text.kind==='bibbia'?o.text.ref:o.title+(o.text.label?' · '+o.text.label:'')):(o.bg?'Solo sfondo':'Schermo vuoto');

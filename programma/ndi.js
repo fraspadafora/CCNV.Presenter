@@ -78,12 +78,12 @@ class Sender {
     if (!this.h) throw new Error('NDI non ha creato la sorgente "' + name + '"');
     this.name = name;
   }
-  video(buf, w, h, alpha, fpsN, fpsD) {
+  video(buf, w, h, alpha, fpsN, fpsD, stride) {
     if (!this.h) return;
     this.A.video(this.h, {
       xres: w, yres: h, FourCC: alpha ? BGRA : BGRX, frame_rate_N: fpsN, frame_rate_D: fpsD || 1,
       picture_aspect_ratio: w / h, frame_format_type: PROGRESSIVE, timecode: SYNTH,
-      p_data: buf, line_stride_in_bytes: w * 4, p_metadata: null, timestamp: 0n
+      p_data: buf, line_stride_in_bytes: stride || w * 4, p_metadata: null, timestamp: 0n
     });
   }
   audio(planar, channels, samples, rate) {

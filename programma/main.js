@@ -194,8 +194,11 @@ function start(cfg) {
       if (!ndi.worker) return;
       const sz = img.getSize(), bm = img.toBitmap();
       if ((sz.width !== 1920 || sz.height !== 1080) && !w._warned) { w._warned = true; nlog('la pagina NDI ' + kind + ' esce a ' + sz.width + '×' + sz.height + ': la porto a 1920×1080'); }
-      const ab = bm.buffer.slice(bm.byteOffset, bm.byteOffset + bm.byteLength);
-      ndi.worker.postMessage({ t: 'frame', id: kind, buf: ab, w: sz.width, h: sz.height }, [ab]);
+      // passo i pixel al thread NDI senza copiarli di nuovo (8 MB a fotogramma), se il buffer è tutto loro
+      let ab = bm.buffer;
+      if (bm.byteOffset !== 0 || bm.byteLength !== ab.byteLength) ab = ab.slice(bm.byteOffset, bm.byteOffset + bm.byteLength);
+      try { ndi.worker.postMessage({ t: 'frame', id: kind, buf: ab, w: sz.width, h: sz.height }, [ab]); }
+      catch (err) { const c = bm.buffer.slice(bm.byteOffset, bm.byteOffset + bm.byteLength); ndi.worker.postMessage({ t: 'frame', id: kind, buf: c, w: sz.width, h: sz.height }, [c]); }
     });
     w.webContents.on('render-process-gone', () => { nlog('pagina NDI ' + kind + ' fermata: la riapro'); setTimeout(() => { if (ndi.wins[kind] === w && !w.isDestroyed()) w.reload(); }, 1000); });
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
