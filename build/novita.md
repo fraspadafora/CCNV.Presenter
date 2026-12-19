@@ -1,4 +1,8 @@
 **Novità**
+- La scheda di un video, di un audio o di un'immagine ora sta tutta nell'area centrale, senza scorrere: con spazio in larghezza l'anteprima è a sinistra e i comandi a destra; in uno spazio stretto si mettono in colonna, e l'anteprima si rimpicciolisce per lasciare i comandi in vista.
+- La spiegazione e i dati della libreria (nome, categoria, «Togli dalla libreria») sono in «Dettagli e libreria», chiuso di serie. Proietta ricorda se lo lasci aperto.
+
+**Dalla 0.13**
 - Scaletta da Planning Center: sopra la scaletta c'è un riquadro con il nome del servizio scelto, la data e il titolo. «⟳ Aggiorna», lì accanto, scarica le modifiche proprio di quel servizio.
 - Anteprima dei video al centro: 6 fotogrammi lungo il video, con il minuto di ciascuno; l'immagine grande scorre da sola fra i fotogrammi. Passando sopra un fotogramma, o cliccandolo, lo vedi in grande.
 - Mentre un video o un brano è in onda, sul monitor della regia vedi il tempo trascorso, il totale e quanto manca (in giallo). Il tempo che manca compare anche nella scheda del video e nella barra dell'audio.

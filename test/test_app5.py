@@ -62,6 +62,7 @@ try:
     pg.set_input_files('#lib-media',[M+'Video stereo.mp4',M+'Immagine di prova.png']); pg.wait_for_timeout(1500)
     print('  aggiunti:', toast(), '| righe', libRows(), '| scaletta invariata', len(pg.evaluate("()=>[...document.querySelectorAll('.sec--pl .row')].map(r=>1)")))
     print('  scheda', pg.inner_text('.item-h h1'), '|', [x.inner_text() for x in pg.locator('.item-h .btn, .media .btn').all()], '| categoria', pg.input_value('#med-cat'), [o for o in pg.evaluate("()=>[...document.querySelectorAll('#med-cat option')].map(o=>o.textContent)")])
+    pg.click('.media-more > summary'); pg.wait_for_timeout(200)
     pg.fill('#med-name','Sigla iniziale'); pg.keyboard.press('Tab'); pg.wait_for_timeout(500); print('  rinominato', libRows(), [m['name'] for m in json.load(open(DATA+'/media.json'))])
     pg.select_option('#med-cat','Eventi speciali'); pg.wait_for_timeout(300); print('  spostato in', pg.input_value('#lib-cat'), libRows(), kv('mcat'))
     pg.click('.item-h >> text=Aggiungi alla scaletta'); pg.wait_for_timeout(300); print('  in scaletta', [r for r in pg.evaluate("()=>[...document.querySelectorAll('.sec--pl .row .t')].map(t=>t.textContent)") if 'Sigla' in r])

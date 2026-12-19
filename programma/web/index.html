@@ -171,6 +171,31 @@ button{cursor:pointer}
 .thumb.is-cur:not(.off) .tag{display:inline}
 .grid--few{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 .grid--card{display:block}
+/* scheda di video, audio e immagini: deve stare tutta nell'area centrale. Larga: anteprima a sinistra e comandi a destra;
+   stretta: in colonna, con l'anteprima che si rimpicciolisce per lasciare i comandi in vista */
+.grid--card.grid--media{display:flex;flex-direction:column;container-type:inline-size;padding-bottom:12px}
+.grid--media>.media{flex:1 1 auto;min-height:0;max-width:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,360px);grid-template-rows:minmax(0,1fr);gap:14px;align-items:stretch}
+.media-vis{min-height:0;min-width:0;display:flex;flex-direction:column}
+.media-vis>.media-prev{flex:1 1 auto;min-height:0;height:100%;aspect-ratio:auto}
+.media-vis>.media-prev--cover{height:auto;max-height:100%;width:auto;margin:auto}
+.media-vis>.media-prev--au{min-height:110px}
+.media-vis .media-board{flex:1 1 auto;min-height:0}
+.media-vis .mb-big{flex:1 1 auto;min-height:0;display:flex}
+.media-vis .mb-big .media-prev{height:100%;aspect-ratio:auto}
+.media-vis .mb-strip{flex:0 0 auto}
+.media-side{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:2px}
+.media-side .bar{flex-wrap:wrap}
+.media-side .seekbar{display:grid;grid-template-columns:1fr;gap:4px}
+.media-side .seekbar .au-time{text-align:right}
+.media-side .note{font-size:12px;margin:0}
+.media-more{border-top:1px solid var(--line);padding-top:6px}
+.media-more>summary{cursor:pointer;font-size:12px;color:var(--muted);padding:4px 0;list-style-position:inside}
+.media-more[open]>summary{margin-bottom:6px}
+.media-more>*+*{margin-top:8px}
+@container (max-width:540px){
+  .grid--media>.media{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(150px,1fr) auto;overflow:visible}
+  .media-side{overflow:visible}
+}
 .media{display:flex;flex-direction:column;gap:12px;max-width:560px;padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 .media-prev{display:block;width:100%;aspect-ratio:16/9;background:#000;border-radius:5px;object-fit:contain}
 .media-prev--cover{aspect-ratio:auto;height:180px;width:auto;max-width:100%;margin:0 auto;object-fit:contain;background:none}
@@ -2682,6 +2707,7 @@ function mountRegia(root){
     const t=it.type, m=t==='youtube'?null:mediaOf(it), timed=t!=='image';
     R.grid.classList.add('grid--card');
     R.ih.append(h('h1',{text:it.name}),h('span',{class:'sub',text:itemSub(it)}));
+    if(t==='youtube'||m) R.grid.classList.add('grid--media');
     if(it.virtual&&(t==='youtube'||m)) R.ih.append(h('button',{class:'btn btn--sm btn--cue',type:'button',text:'Aggiungi alla scaletta',onclick:()=>addEntry(t==='youtube'?{kind:'youtube',ytId:it.ytId,name:it.name}:{kind:t,id:it.mediaId,name:it.name})}));
     const card=h('div',{class:'media',style:'--k:'+KIND[t==='audio'?'audio':'video']});
     R.grid.append(card);
@@ -2728,15 +2754,20 @@ function mountRegia(root){
         const tr=S.audio.tracks[S.audio.cur]; if(tr&&tr.id===vk) playerVol();
       }});
     c.volPct=h('output',{class:'vol-pct',for:'media-vol',text:Math.round(fileVol(vk)*100)+'%'});
-    const volBar=(t==='image')?null:h('div',{class:'bar volbar'},h('label',{class:'lab',for:'media-vol',text:'Volume di questo file'}),c.vol,c.volPct,
-      h('span',{class:'sub',text:'100% è il volume originale. Si somma al volume d’uscita.'}));
+    c.vol.title='100% è il volume originale. Si somma al volume d’uscita.';
+    const volBar=(t==='image')?null:h('div',{class:'bar volbar',title:c.vol.title},h('label',{class:'lab',for:'media-vol',text:'Volume del file'}),c.vol,c.volPct);
     const note={
       video:'Il video va in onda a tutto schermo con il suo audio, prende il posto del testo e ferma l’audio in riproduzione. Alla fine torna lo sfondo.',
       audio:'L’audio parte senza cambiare il testo o lo sfondo proiettati. Se c’è un video in onda, lo ferma.',
       image:'L’immagine va in onda a tutto schermo e prende il posto del testo, finché la togli o vai avanti.',
       youtube:'Serve internet. Il video va in onda a tutto schermo e l’audio esce dall’uscita predefinita del computer. Alcuni video non si possono mostrare fuori da YouTube: provalo prima del culto.'}[t];
-    [prev,h('div',{class:'bar'},c.go,timed?c.pause:null,c.stop),timed?h('div',{class:'bar'},c.seek,c.time):null,volBar,h('p',{class:'note',text:note})].forEach(n=>{ if(n) card.append(n); });
-    if(it.virtual) card.append(libBox(it));
+    const side=h('div',{class:'media-side'});
+    [h('div',{class:'bar'},c.go,timed?c.pause:null,c.stop),timed?h('div',{class:'seekbar'},c.seek,c.time):null,volBar].forEach(n=>{ if(n) side.append(n); });
+    // spiegazione e dati della libreria: chiusi di serie, per lasciare in vista i comandi
+    const more=h('details',{class:'media-more',open:!!S.ui.mediaMore,ontoggle:e=>{ if(S.ui.mediaMore!==e.currentTarget.open){ S.ui.mediaMore=e.currentTarget.open; saveUiSoon(); } }},h('summary',{text:it.virtual?'Dettagli e libreria (nome, categoria)':'Come funziona'}),h('p',{class:'note',text:note}));
+    if(it.virtual) more.append(libBox(it));
+    side.append(more);
+    card.append(h('div',{class:'media-vis'},prev),side);
     R.card=c; syncMedia();
   }
   function syncMedia(){
