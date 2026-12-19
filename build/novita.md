@@ -1,4 +1,10 @@
 **Novità**
+- Scaletta da Planning Center: sopra la scaletta c'è un riquadro con il nome del servizio scelto, la data e il titolo. «⟳ Aggiorna», lì accanto, scarica le modifiche proprio di quel servizio.
+- Anteprima dei video al centro: 6 fotogrammi lungo il video, con il minuto di ciascuno; l'immagine grande scorre da sola fra i fotogrammi. Passando sopra un fotogramma, o cliccandolo, lo vedi in grande.
+- Mentre un video o un brano è in onda, sul monitor della regia vedi il tempo trascorso, il totale e quanto manca (in giallo). Il tempo che manca compare anche nella scheda del video e nella barra dell'audio.
+- Sul monitor della regia, durante un video, il pulsante «▶ Anteprima ferma» fa scorrere il video anche lì; «■ Ferma l'anteprima» torna all'immagine ferma. La scelta di partenza resta in Strumenti → Aspetto → «Monitor della regia».
+
+**Dalla 0.12**
 - Meno lavoro per il computer mentre va un video:
   - nel monitor della regia il video in onda resta un'immagine ferma quando la finestra del proiettore è aperta, così il video non viene decodificato una volta in più (si cambia in Strumenti → Aspetto → «Monitor della regia»);
   - l'uscita NDI non copia più ogni fotogramma due volte;

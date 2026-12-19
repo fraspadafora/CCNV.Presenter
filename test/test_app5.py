@@ -150,6 +150,7 @@ try:
     sync(); i=info(); print('  quarto allineamento:', i['stato'], i['note'][:1], '| pulsante Applica visibile', pg.is_visible('#sync-go')); pg.click('dialog[open] >> text=Chiudi')
     # scaricare la scaletta dopo l'allineamento non crea doppioni
     n0=len(kv('lib')); pg.click('text=Planning Center >> nth=0'); pg.wait_for_timeout(600); pg.click('dialog[open] .verse[data-plan="p1"]'); pg.wait_for_timeout(1200); print('  scaletta dopo allineamento:', toast(), '| canti aggiunti', len(kv('lib'))-n0)
+    print('  servizio collegato:', pg.inner_text('.pco-info').replace(chr(10),' | ')); pg.locator('.sec--pl').screenshot(path='/tmp/pco-info.png')
     pg.screenshot(path='/home/claude/tools/shots/v5-fine.png')
     b.close()
 finally:

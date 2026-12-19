@@ -53,6 +53,8 @@ async function plan(cfg, st, planId) {
   if (!st || !planId) throw userError(400, 'Scegli prima una scaletta.');
   const base = '/service_types/' + encodeURIComponent(st) + '/plans/' + encodeURIComponent(planId);
   const p = await get(cfg, base, {});
+  let stName = '';
+  try { const t = await get(cfg, '/service_types/' + encodeURIComponent(st), {}); stName = (t.data && t.data.attributes && t.data.attributes.name) || ''; } catch (e) {}
   const j = await all(cfg, base + '/items', { include: 'song,arrangement' });
   const inc = {}; j.included.forEach(x => { inc[x.type + ':' + x.id] = x; });
   const rel = (d, name) => { const r = d.relationships && d.relationships[name] && d.relationships[name].data; return r ? inc[r.type + ':' + r.id] || { id: r.id, attributes: {} } : null; };
@@ -68,7 +70,7 @@ async function plan(cfg, st, planId) {
     }
     return it;
   });
-  return { plan: Object.assign(planView(p.data || { id: planId }), { st: st }), items: items };
+  return { plan: Object.assign(planView(p.data || { id: planId }), { st: st, stName: stName }), items: items };
 }
 
 /* Una pagina della libreria dei canti, con il testo di ogni arrangiamento. Va piano per rispettare il limite di richieste. */

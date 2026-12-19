@@ -43,6 +43,7 @@ http.createServer((req,res)=>{
   }
   if(p==='/service_types') return send(200,{data:[{type:'ServiceType',id:'11',attributes:{name:'Culto domenica'}},{type:'ServiceType',id:'12',attributes:{name:'Giovani'}}],meta:{total_count:2}});
   let m;
+  if((m=/^\/service_types\/(\d+)$/.exec(p))) return send(200,{data:{type:'ServiceType',id:m[1],attributes:{name:m[1]==='11'?'Culto domenica':'Giovani'}}});
   if((m=/^\/service_types\/(\d+)\/plans$/.exec(p))){
     if(m[1]!=='11') return send(200,{data:[]});
     if(u.searchParams.get('filter')==='past') return send(200,{data:[{type:'Plan',id:'p0',attributes:{dates:'8 novembre 2026',title:'',series_title:'',sort_date:'2026-11-08T10:00:00Z'}}]});
