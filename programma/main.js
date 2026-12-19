@@ -13,6 +13,16 @@ function start(cfg) {
   let srv = null, regia = null, out = null, outDisplay = null, base = '';
 
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+  /* audio più robusto: con il computer sotto sforzo (si apre una finestra, Esplora file, Edge…) il suono non deve saltare.
+     Riserva più ampia nell'uscita audio di Chromium e processo audio a priorità alta su Windows. Vale dal prossimo avvio. */
+  const AVVIO = path.join(cfg.dataDir, 'avvio.json');
+  let avvio = { audioRobusto: true };
+  try { avvio = Object.assign(avvio, JSON.parse(fs.readFileSync(AVVIO, 'utf8'))); } catch (e) {}
+  const avvioAttivo = Object.assign({}, avvio);
+  if (avvio.audioRobusto) {
+    app.commandLine.appendSwitch('audio-buffer-size', '2048');
+    if (process.platform === 'win32') app.commandLine.appendSwitch('audio-process-high-priority');
+  }
   if (!app.requestSingleInstanceLock()) { app.quit(); return; }
   app.on('second-instance', () => { if (regia) { if (regia.isMinimized()) regia.restore(); regia.focus(); } });
 
@@ -160,7 +170,7 @@ function start(cfg) {
   }
   function ndiWorker() {
     if (ndi.worker) return ndi.worker;
-    const w = new Worker(path.join(cfg.codeDir, 'ndi-worker.js'), { workerData: { libs: ndiLibs(), debug: !!process.env.PROIETTA_NDI_DEBUG } });
+    const w = new Worker(path.join(cfg.codeDir, 'ndi-worker.js'), { workerData: { libs: ndiLibs(), debug: !!process.env.PROIETTA_NDI_DEBUG, numlog: process.env.PROIETTA_NDI_NUMLOG || '' } });
     w.on('message', m => {
       if (m.t === 'error') { ndi.err = m.msg; nlog('errore:', m.msg); ndiBroadcast(); }
       else if (m.t === 'open') { ndi.err = ''; nlog('sorgente attiva:', m.name, '(' + m.version + ')'); }
@@ -227,6 +237,17 @@ function start(cfg) {
     ndiBroadcast();
   }
   const isNdiWin = wc => Object.keys(ndi.wins).find(k => ndi.wins[k] && !ndi.wins[k].isDestroyed() && ndi.wins[k].webContents === wc);
+  ipcMain.handle('avvio:state', e => (isOurs(e.sender) ? { now: avvio, active: avvioAttivo } : null));
+  ipcMain.on('avvio:report', (e, r) => {
+    if (!isOurs(e.sender) || !r) return;
+    alog('uscita audio: riserva ' + (+r.base * 1000).toFixed(1) + ' ms, ritardo di uscita ' + (+r.out * 1000).toFixed(1) + ' ms; audio robusto ' + (avvioAttivo.audioRobusto ? 'attivo' : 'spento'));
+  });
+  ipcMain.handle('avvio:set', (e, k) => {
+    if (!isOurs(e.sender) || !k) return null;
+    if ('audioRobusto' in k) avvio.audioRobusto = !!k.audioRobusto;
+    try { fs.writeFileSync(AVVIO, JSON.stringify(avvio, null, 1)); } catch (err) {}
+    return { now: avvio, active: avvioAttivo };
+  });
   ipcMain.handle('ndi:state', e => { if (!isOurs(e.sender)) return null; ndiCheck(); return ndiPublic(); });
   ipcMain.handle('ndi:set', (e, c) => {
     if (!isOurs(e.sender) || !c) return null;

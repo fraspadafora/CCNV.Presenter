@@ -3239,6 +3239,15 @@ function mountRegia(root){
         if(now&&!player._rsrc) Meter.attach(player); else if(!now) Meter.off();
         R.meter.hidden=!now; pushOut();
       }}),h('span',{class:'note',text:'Mostrano sotto il monitor il livello di brani e video. Per i video di YouTube non sono disponibili.'})));
+    if(window.proietta&&window.proietta.avvioState&&BOOT.local){
+      const ab=h('div',{class:'bar'}); p.append(ab);
+      const draw=st=>{
+        ab.replaceChildren(h('label',{class:'chk'},h('input',{type:'checkbox',id:'au-robusto',checked:!!st.now.audioRobusto,onchange:e=>window.proietta.avvioSet({audioRobusto:e.target.checked}).then(r=>{ if(r) draw(r); })}),
+          ' Audio più robusto: riserva più ampia e priorità alta, perché il suono non salti quando il computer è sotto sforzo'),
+          h('span',{class:'note',text:st.now.audioRobusto!==st.active.audioRobusto?'Vale dal prossimo avvio di Proietta.':(st.active.audioRobusto?'Attivo.':'Spento.')}));
+      };
+      window.proietta.avvioState().then(st=>{ if(st) draw(st); }).catch(()=>{});
+    }
     A.sync(true); sinks(); loadSinks(); toneBox();
   }
 
@@ -3714,6 +3723,10 @@ if(v0==='regia') S.out.logo=logoOut();
 mountView(v0);
 Route.init();
 if(v0==='regia'){ applySink(); pcoAuto(); }
+/* una riga nel registro con la riserva dell'uscita audio, per controllare a distanza che l'impostazione «audio più robusto» funzioni */
+if(v0==='regia'&&BOOT.local&&window.proietta&&window.proietta.avvioReport) setTimeout(()=>{
+  try{ const c=new AudioContext(); setTimeout(()=>{ try{ window.proietta.avvioReport({base:c.baseLatency||0,out:c.outputLatency||0}); c.close(); }catch(e){} },800); }catch(e){}
+},4000);
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(restyleAll);
 }
 })();

@@ -1,4 +1,11 @@
+**Correzioni**
+- Uscita NDI più fluida: i fotogrammi del video passano da una piccola coda ed escono a ritmo costante. Prima ogni tanto, quando due fotogrammi arrivavano ravvicinati, uno si perdeva e in vMix il video scattava. Nelle prove: da circa 20 fotogrammi persi in più ogni 20 secondi a nessuno.
+- Audio più robusto quando il computer è sotto sforzo (aprire Edge, Esplora file…): riserva più ampia nell'uscita audio e processo audio a priorità alta su Windows. È attivo di serie; si spegne in Strumenti → Audio → «Audio più robusto». Vale dal riavvio.
+
 **Novità**
+- Nel registro di Proietta ogni 30 secondi, mentre va un video in NDI, una riga dice quanti fotogrammi al secondo escono e quanti buchi ci sono. All'avvio, un'altra riga dice la riserva dell'uscita audio. Servono a controllare a distanza.
+
+**Dalla 0.13.1**
 - La scheda di un video, di un audio o di un'immagine ora sta tutta nell'area centrale, senza scorrere: con spazio in larghezza l'anteprima è a sinistra e i comandi a destra; in uno spazio stretto si mettono in colonna, e l'anteprima si rimpicciolisce per lasciare i comandi in vista.
 - La spiegazione e i dati della libreria (nome, categoria, «Togli dalla libreria») sono in «Dettagli e libreria», chiuso di serie. Proietta ricorda se lo lasci aperto.
 

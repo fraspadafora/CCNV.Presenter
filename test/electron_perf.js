@@ -33,7 +33,7 @@ module.exports = function (t) {
       const by = {}; let tot = 0;
       Object.keys(b).forEach(pid => { const d = (b[pid].cpu - ((a[pid] || {}).cpu || 0)) / sec * 100; const l = label(+pid, b[pid].type); by[l] = Math.round(((by[l] || 0) + d) * 10) / 10; tot += d; });
       R.cpu = by; R.totale = Math.round(tot * 10) / 10;
-      R.ndiStat = (t.ndi.sources || []).map(s => ({ sent: s.sent, w: s.w, h: s.h }));
+      R.ndiStat = t.ndi.sources || [];
     } catch (e) { R.errore = String(e && e.stack || e); }
     done();
   });
