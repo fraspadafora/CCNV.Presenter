@@ -3312,7 +3312,7 @@ function mountRegia(root){
       const ab=h('div',{class:'bar'}); p.append(ab);
       const draw=st=>{
         ab.replaceChildren(h('label',{class:'chk'},h('input',{type:'checkbox',id:'au-robusto',checked:!!st.now.audioRobusto,onchange:e=>window.proietta.avvioSet({audioRobusto:e.target.checked}).then(r=>{ if(r) draw(r); })}),
-          ' Audio più robusto: riserva più ampia e priorità alta, perché il suono non salti quando il computer è sotto sforzo'),
+          ' Audio più robusto (prova): riserva più ampia e priorità alta. Con Dante Virtual Soundcard in modalità Windows può far sparire l’audio: se succede, spegnila'),
           h('span',{class:'note',text:st.now.audioRobusto!==st.active.audioRobusto?'Vale dal prossimo avvio di Proietta.':(st.active.audioRobusto?'Attivo.':'Spento.')}));
       };
       window.proietta.avvioState().then(st=>{ if(st) draw(st); }).catch(()=>{});

@@ -16,7 +16,8 @@ function start(cfg) {
   /* audio più robusto: con il computer sotto sforzo (si apre una finestra, Esplora file, Edge…) il suono non deve saltare.
      Riserva più ampia nell'uscita audio di Chromium e processo audio a priorità alta su Windows. Vale dal prossimo avvio. */
   const AVVIO = path.join(cfg.dataDir, 'avvio.json');
-  let avvio = { audioRobusto: true };
+  // spento di serie: il 20 dicembre con Dante Virtual Soundcard in modalità Windows l'audio non usciva più con questa opzione
+  let avvio = { audioRobusto: false };
   try { avvio = Object.assign(avvio, JSON.parse(fs.readFileSync(AVVIO, 'utf8'))); } catch (e) {}
   const avvioAttivo = Object.assign({}, avvio);
   if (avvio.audioRobusto) {

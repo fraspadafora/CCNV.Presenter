@@ -1,4 +1,8 @@
 **Correzioni**
+- «Audio più robusto» è spento di serie: con Dante Virtual Soundcard in modalità Windows l'audio di Proietta non usciva più su Dante. Resta in Strumenti → Audio come prova.
+
+**Dalla 0.14.2**
+**Correzioni**
 - Nel titolo della finestra c'è solo la data di oggi (prima compariva anche il nome della scaletta, che di solito contiene un'altra data).
 
 **Dalla 0.14.1**
