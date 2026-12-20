@@ -1,4 +1,8 @@
 **Correzioni**
+- Scheda Sfondi: con tanti sfondi, scorrendo in basso tornava in cima quando cambiava il numero di colonne (anche solo per la barra di scorrimento). Ora resta dov'eri, sullo stesso sfondo; vale anche per le altre schede in basso.
+
+**Dalla 0.14.3**
+**Correzioni**
 - «Audio più robusto» è spento di serie: con Dante Virtual Soundcard in modalità Windows l'audio di Proietta non usciva più su Dante. Resta in Strumenti → Audio come prova.
 
 **Dalla 0.14.2**

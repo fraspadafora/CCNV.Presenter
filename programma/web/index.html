@@ -227,7 +227,7 @@ button{cursor:pointer}
 .tabs{display:flex;gap:2px;padding:4px 10px 0;border-bottom:1px solid var(--line)}
 .tab{padding:8px 14px;border:0;background:none;color:var(--muted);font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
 .tab[aria-selected="true"]{color:var(--text);border-bottom-color:var(--cue)}
-.panel{flex:1;min-height:0;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.panel{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .note{margin:0;color:var(--muted);font-size:12.5px;max-width:70ch}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
 .tile{display:block;position:relative;border:2px solid var(--line);border-radius:7px;overflow:hidden;padding:0;background:var(--panel2);text-align:left}
@@ -3592,10 +3592,27 @@ function mountRegia(root){
   }
   function renderDock(){
     A=null;
+    /* se ridisegno la stessa scheda (per esempio Sfondi quando cambia il numero di colonne) resto dov'ero, sullo stesso sfondo */
+    const same=R.dockShown===S.dockTab, top=same?R.panel.scrollTop:0;
+    let anchor=null;
+    if(same&&top>0){
+      const pr=R.panel.getBoundingClientRect();
+      const el=[...R.panel.querySelectorAll('[data-bg]')].find(t=>t.getBoundingClientRect().bottom>pr.top+4);
+      if(el) anchor={id:el.dataset.bg,off:el.getBoundingClientRect().top-pr.top};
+    }
     Array.prototype.forEach.call(R.tabs.children,b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.dockTab)));
     R.panel.replaceChildren();
     R.panel.setAttribute('aria-labelledby','tab-'+S.dockTab);
     ({sfondi:panelBgs,bibbia:panelBible,audio:panelAudio,ingressi:panelIn,aspetto:p=>{ panelTheme(p); monLiteBox(p); },logo:panelLogo,programma:panelProgram})[S.dockTab](R.panel);
+    R.dockShown=S.dockTab;
+    if(same&&top>0){
+      const back=()=>{
+        const el=anchor&&[...R.panel.querySelectorAll('[data-bg]')].find(t=>t.dataset.bg===anchor.id);
+        if(el) R.panel.scrollTop+=el.getBoundingClientRect().top-R.panel.getBoundingClientRect().top-anchor.off;
+        else R.panel.scrollTop=top;
+      };
+      back(); requestAnimationFrame(back);
+    }
   }
 
   UI.playlist=renderPlaylist; UI.library=renderLibrary; UI.grid=renderGrid; UI.dock=renderDock; UI.pills=pills; UI.toast=toast;
