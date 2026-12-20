@@ -56,6 +56,7 @@ button{cursor:pointer}
 .st-blk{margin:0 0 .8em;break-inside:avoid}
 .st-blk:last-child{margin-bottom:0}
 .st-lines.cols{column-count:2;column-gap:7%}
+.st-lines.cols-free .st-blk{break-inside:auto}
 .st-bglayer{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background-size:cover;background-position:center}
 .st-text{position:absolute;inset:7%}
 .st-box{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:var(--vp,center)}
@@ -871,10 +872,13 @@ function slidesOf(it){
   if(it.type==='song'){
     const s=songById(it.songId); if(!s||!s.sections.length) return [];
     if((s.layout||S.theme.songMode)==='tutto'){
-      const blocks=s.sections.map(sec=>sec.slides.join('\n'));
+      let blocks=s.sections.map(sec=>sec.slides.join('\n'));
       const n=blocks.reduce((a,b)=>a+b.split('\n').length,0)+blocks.length-1;
-      const c=s.cols||S.theme.cols;
-      return [{blocks:blocks,cols:(c===1||c===2)?c:(n>12?2:1),lines:blocks.join('\n\n'),label:'Testo completo',kind:'altro'}];
+      const c=s.cols||S.theme.cols, cols=(c===1||c===2)?c:(n>12?2:1);
+      /* in due colonne un blocco non si spezza: una sezione più lunga di mezzo testo (per esempio tutto il canto in [Strofa 1])
+         resterebbe tutta nella prima colonna, quindi la divido nelle sue slide */
+      if(cols===2) blocks=s.sections.flatMap(sec=>{ const b=sec.slides.join('\n'); return (sec.slides.length>1&&b.split('\n').length>n/2)?sec.slides:[b]; });
+      return [{blocks:blocks,cols:cols,lines:blocks.join('\n\n'),label:'Testo completo',kind:'altro'}];
     }
     const order=(s.seq&&s.seq.length)?s.seq.map(l=>s.sections.find(x=>x.label.toLowerCase()===l.toLowerCase())).filter(Boolean):s.sections;
     const out=[];
@@ -1112,7 +1116,12 @@ function bgNode(b,thumb){
 function makeText(t){
   const lines=h('div',{class:'st-lines'});
   if(t.blocks){
-    if(t.cols===2) lines.classList.add('cols');
+    if(t.cols===2){
+      lines.classList.add('cols');
+      /* se resta un blocco più lungo di metà testo, lo lascio spezzare fra le colonne */
+      const L=t.blocks.map(b=>b.split('\n').length), tot=L.reduce((a,b)=>a+b,0);
+      if(Math.max(...L)>tot/2) lines.classList.add('cols-free');
+    }
     t.blocks.forEach(b=>lines.append(h('p',{class:'st-blk',text:b})));
   }else if(t.parts){
     t.parts.forEach((p,i)=>{

@@ -1,3 +1,7 @@
+**Correzioni**
+- Canti con «Due colonne» che restavano su una sola colonna (per esempio Júbilo): succedeva quando tutto il testo è in un'unica sezione, come [Strofa 1]. Ora una sezione più lunga di metà testo si divide fra le colonne nei punti dove nel testo c'è una riga vuota.
+
+**Dalla 0.14.6**
 **Suggeritore Canti più veloce**
 - Ascolta ogni 5 secondi invece di 10 (solo mentre le voci cantano). Se il computer è occupato, il giro dopo salta da solo e la proiezione non rallenta.
 - I canti della scaletta (da Planning Center o aggiunti a mano) vengono riconosciuti prima: basta una riga lunga cantata bene.
