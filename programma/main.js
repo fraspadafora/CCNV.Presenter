@@ -379,7 +379,11 @@ function start(cfg) {
   });
   ipcMain.handle('in:rec', (e, on) => {
     if (!isOurs(e.sender) || !asioOk) return null;
-    if (!on && autoWin()) { autoSkip = autoKey(); alog('registrazione automatica: fermata a mano, oggi non riparte'); }
+    if (!on && autoWin()) {
+      autoSkip = autoKey(); alog('registrazione automatica: fermata a mano, oggi non riparte');
+      // lo scrivo nel file, così non riparte nemmeno se Proietta viene riavviato (per esempio per un aggiornamento)
+      const p = progGet(); if (p) { p.stato = 'fermata'; progPut(p); }
+    }
     return inRec(!!on);
   });
 

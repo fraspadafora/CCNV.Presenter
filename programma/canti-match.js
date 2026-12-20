@@ -90,7 +90,10 @@ class Library {
    (3 finestre in un minuto con sim≥90 e n≥3, somma≥50); il canto resta finché una riga combacia bene (sim≥85);
    dopo 4 minuti senza conferme si chiude. bonus: peso in più per i canti della scaletta. */
 class Suggester {
-  constructor(lib) { this.lib = lib; this.cur = null; this.lastEv = -1e9; this.hist = []; this.reject = new Map(); this.bonus = new Set(); }
+  constructor(lib, opts) {
+    this.lib = lib; this.cur = null; this.lastEv = -1e9; this.hist = []; this.reject = new Map(); this.bonus = new Set();
+    this.p = Object.assign({ w: 30, n: 7, ratio: 2.5, accSim: 90, accN: 3, accHits: 3, accSum: 50, accRatio: 1.8, keep: 85, timeout: 240, pause: 120 }, opts || {});
+  }
   setLibrary(lib) { this.lib = lib; }
   setScaletta(ids) { this.bonus = new Set(ids || []); }
   rejectSong(id, t) { this.reject.set(id, t + 240); if (this.cur && this.cur.id === id) this.cur = null; }
@@ -101,21 +104,28 @@ class Suggester {
     r = r.filter(x => !(this.reject.get(x.id) > t));
     r.forEach(x => { if (this.bonus.has(x.id)) x.w = Math.round(x.w * 1.3 * 100) / 100; });
     r.sort((a, b) => b.w - a.w);
-    if (r.length && this.cur && r.some(x => x.id === this.cur.id && x.sim >= 85)) this.lastEv = t;
+    const P = this.p;
+    if (r.length && this.cur && r.some(x => x.id === this.cur.id && x.sim >= P.keep)) this.lastEv = t;
     if (r.length) {
       const a = r[0], b = r.length > 1 ? r[1].w : 0;
-      let strong = a.w >= 30 && a.n >= 7 && a.w >= 2.5 * Math.max(b, 1);
-      if (a.sim >= 90 && a.n >= 3) this.hist.push([t, a.id, a.w, b]);
+      let strong = a.w >= P.w && a.n >= P.n && a.w >= P.ratio * Math.max(b, 1);
+      if (a.sim >= P.accSim && a.n >= P.accN) this.hist.push([t, a.id, a.w, b]);
       while (this.hist.length && this.hist[0][0] <= t - 60) this.hist.shift();
-      const same = this.hist.filter(h => h[1] === a.id && h[2] >= 1.8 * Math.max(h[3], 1));
-      if (!strong && same.length >= 3 && same.reduce((s, h) => s + h[2], 0) >= 50) strong = true;
+      const same = this.hist.filter(h => h[1] === a.id && h[2] >= P.accRatio * Math.max(h[3], 1));
+      if (!strong && same.length >= P.accHits && same.reduce((s, h) => s + h[2], 0) >= P.accSum) strong = true;
       if (strong) {
         this.lastEv = t;
         if (!this.cur || this.cur.id !== a.id) { this.cur = { id: a.id, title: a.title, sec: a.sec, since: t }; ev.push({ k: 'propone', song: this.cur, w: a.w }); }
         else if (this.cur.sec !== a.sec) { this.cur.sec = a.sec; ev.push({ k: 'sezione', song: this.cur }); }
       }
     }
-    if (this.cur && t - this.lastEv > 240) { ev.push({ k: 'fine', song: this.cur }); this.cur = null; }
+    if (this.cur && t - this.lastEv > P.timeout) { ev.push({ k: 'fine', song: this.cur }); this.cur = null; }
+    return ev;
+  }
+  /* in pausa (predica, silenzio): non si ascolta, ma il canto finito non deve restare proposto per tutta la predica */
+  idle(t) {
+    const ev = [];
+    if (this.cur && t - this.lastEv > this.p.pause) { ev.push({ k: 'fine', song: this.cur }); this.cur = null; }
     return ev;
   }
 }

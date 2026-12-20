@@ -83,9 +83,16 @@ function create(o) {
     const n = I.inN || 0, ms = new Float64Array(n);
     lv.forEach(([, r]) => { for (let i = 0; i < n && i < r.length; i++) ms[i] += r[i] * r[i]; });
     const db = i => 10 * Math.log10(ms[i] / lv.length + 1e-12), role = r => { let b = -120; for (let i = 0; i < n; i++) if (I.ch[i] && I.ch[i].role === r) b = Math.max(b, db(i)); return b; };
-    const v = role('voce'), p = role('pastore'), x = role('mix');
-    if (p > -45 && p > v + 6) return 'predica';
-    if (Math.max(v, x) < -55) return 'silenzio';
+    const v = role('voce'), p = role('pastore'), x = role('mix'), hasV = I.ch.slice(0, n).some(c => c && c.role === 'voce');
+    /* culto del 20 dicembre: canti con le voci fra -33 e -45 dB; in predica voci fra -70 e -80 e pastore intorno a -50.
+       Si ascolta solo quando le voci cantano davvero; il pastore che parla più forte delle voci mette in pausa. */
+    if (hasV) {
+      if (v < -58) return (p > -65 && p > v + 6) ? 'predica' : 'silenzio';
+      if (p > v + 10) return 'predica';
+      return 'ascolto';
+    }
+    if (p > -60 && p > x + 6) return 'predica';
+    if (x < -55) return 'silenzio';
     return 'ascolto';
   }
 
@@ -117,7 +124,12 @@ function create(o) {
       const f = await syncFeed();
       if (!f.chans.length) { set({ status: 'senza-ingresso', msg: 'Dai il ruolo «voce» (o «mix») ad almeno un canale.' }); return; }
       const mo = moment();
-      if (mo !== 'ascolto') { if (st.status !== mo) set({ status: mo, msg: mo === 'predica' ? 'In pausa: parla il pastore.' : 'In pausa: non arriva voce.' }); return; }
+      if (mo !== 'ascolto') {
+        const ie = sug.idle(Date.now() / 1000);
+        ie.forEach(e => o.log('suggeritore:', e.k, e.song.title, '(pausa)'));
+        if (st.status !== mo || ie.length) set({ status: mo, msg: mo === 'predica' ? 'In pausa: parla il pastore.' : 'In pausa: non arriva voce.', song: sug.cur ? Object.assign({}, sug.cur) : null });
+        return;
+      }
       const g = await o.call({ t: 'sgrab', sec: WIN }, 5000);
       if (!g.ok || !g.pcm || g.seconds < 8) { set({ status: 'ascolto', msg: 'Sto raccogliendo l’audio…' }); return; }
       loadLib();

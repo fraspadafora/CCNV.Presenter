@@ -136,7 +136,7 @@ function sgGrab(sec) {
     for (let k = 0; k < n; k++) { const j = ch.w - n + k; if (j >= 0) out[k] += ch.ring[j % SG_LEN]; }
   }
   let pk = 0; for (let k = 0; k < n; k++) { const a = Math.abs(out[k]); if (a > pk) pk = a; }
-  const g = pk > 0.0005 ? Math.min(0.9 / pk, 30) : 1, pcm = new Int16Array(n);
+  const g = pk > 0.003 ? Math.min(0.9 / pk, 10) : 1, pcm = new Int16Array(n);   // al massimo +20 dB: il rumore dei microfoni spenti non va gonfiato
   for (let k = 0; k < n; k++) { const v = Math.max(-1, Math.min(1, out[k] * g)); pcm[k] = v < 0 ? v * 32768 : v * 32767; }
   return { ok: true, pcm: pcm, seconds: have / OUT_RATE, peak: pk };
 }
@@ -320,6 +320,8 @@ function openFake() {
         for (let i = 0; i < frameSize; i++) {
           const tt = (dev.inPos + i) / rate;
           for (let c = 0; c < inN; c++) {
+            const v = fakeVoice();
+            if (v) { const j = Math.floor((tt + (workerData.fakeVoiceAt || 0)) * 16000), x = j < v.length ? v[j] : 0; inBuf[i * inN + c] = c < 4 ? x : c === 6 || c === 7 ? x * 0.5 : 0; continue; }
             const on = Math.floor(tt / (1 + c * 0.5)) % 2 === 0;        // ogni canale si accende e si spegne con un suo ritmo
             inBuf[i * inN + c] = on ? (0.05 + 0.1 * c) * Math.sin(2 * Math.PI * 220 * (c + 1) * tt) : 0;
           }

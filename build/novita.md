@@ -1,3 +1,13 @@
+**Suggeritore Canti (dopo le prove sul culto del 20 dicembre)**
+- Va in pausa quando le voci non cantano, guardando i canali «voce»: prima durante la predica restava in ascolto, perché il pastore era più basso della soglia. Ora ascolta solo mentre si canta, e circa metà del culto resta in pausa.
+- Se la pausa dura più di 2 minuti, il canto proposto si chiude: non resta in fascia per tutta la predica.
+- Il volume per il riconoscimento non viene più alzato oltre +20 dB: i microfoni spenti non diventano rumore.
+- Sul culto del 20 dicembre, simulato con il programma vero: 7 canti su 7 riconosciuti, più il canto finale, senza proposte sbagliate.
+
+**Correzioni**
+- Registrazione programmata: se la fermi a mano, non riparte nemmeno se Proietta si riavvia (per esempio dopo un aggiornamento). In Strumenti si legge «fermata a mano».
+
+**Dalla 0.14.4**
 **Correzioni**
 - Scheda Sfondi: con tanti sfondi, scorrendo in basso tornava in cima quando cambiava il numero di colonne (anche solo per la barra di scorrimento). Ora resta dov'eri, sullo stesso sfondo; vale anche per le altre schede in basso.
 
