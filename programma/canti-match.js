@@ -85,14 +85,15 @@ class Library {
   }
 }
 
-/* Il suggeritore: ogni 10 s riceve il testo degli ultimi ~30 s e decide se proporre un canto.
-   Regole provate: proposta forte (w≥30, n≥7, 2,5 volte il secondo) oppure prove che si sommano
-   (3 finestre in un minuto con sim≥90 e n≥3, somma≥50); il canto resta finché una riga combacia bene (sim≥85);
-   dopo 4 minuti senza conferme si chiude. bonus: peso in più per i canti della scaletta. */
+/* Il suggeritore: ogni 5 s riceve il testo degli ultimi ~30 s e decide se proporre un canto.
+   Regole provate sui culti di novembre e dicembre: proposta forte (w≥30, n≥7, 2,5 volte il secondo) oppure prove che si sommano
+   (3 finestre distanti almeno 10 s in un minuto, sim≥90 su una riga di almeno 15 caratteri, n≥3, somma≥50);
+   per i canti della scaletta basta una riga lunga riconosciuta bene (sim≥85, n≥3, 2 volte il secondo).
+   Il canto resta finché una riga combacia bene (sim≥85); si chiude dopo 4 minuti senza conferme o 2 minuti di pausa. */
 class Suggester {
   constructor(lib, opts) {
     this.lib = lib; this.cur = null; this.lastEv = -1e9; this.hist = []; this.reject = new Map(); this.bonus = new Set();
-    this.p = Object.assign({ w: 30, n: 7, ratio: 2.5, accSim: 90, accN: 3, accHits: 3, accSum: 50, accRatio: 1.8, keep: 85, timeout: 240, pause: 120 }, opts || {});
+    this.p = Object.assign({ w: 30, n: 7, ratio: 2.5, accSim: 90, accN: 3, accHits: 3, accSum: 50, accRatio: 1.8, keep: 85, timeout: 240, pause: 120, accGap: 10, accLen: 15, bonus: 1.3, scN: 3, scSim: 85, scW: 12, scRatio: 2, scLen: 18 }, opts || {});
   }
   setLibrary(lib) { this.lib = lib; }
   setScaletta(ids) { this.bonus = new Set(ids || []); }
@@ -102,14 +103,18 @@ class Suggester {
     const ev = [];
     let r = this.lib ? this.lib.score(text, 3) : [];
     r = r.filter(x => !(this.reject.get(x.id) > t));
-    r.forEach(x => { if (this.bonus.has(x.id)) x.w = Math.round(x.w * 1.3 * 100) / 100; });
-    r.sort((a, b) => b.w - a.w);
     const P = this.p;
+    r.forEach(x => { if (this.bonus.has(x.id)) x.w = Math.round(x.w * P.bonus * 100) / 100; });
+    r.sort((a, b) => b.w - a.w);
     if (r.length && this.cur && r.some(x => x.id === this.cur.id && x.sim >= P.keep)) this.lastEv = t;
     if (r.length) {
       const a = r[0], b = r.length > 1 ? r[1].w : 0;
       let strong = a.w >= P.w && a.n >= P.n && a.w >= P.ratio * Math.max(b, 1);
-      if (a.sim >= P.accSim && a.n >= P.accN) this.hist.push([t, a.id, a.w, b]);
+      /* canto della scaletta: basta una riga lunga riconosciuta bene (le righe brevi, come «nel nome di Gesù», si dicono anche parlando) */
+      if (!strong && P.scN && this.bonus.has(a.id) && a.n >= P.scN && a.sim >= P.scSim && a.w >= P.scW && a.w >= P.scRatio * Math.max(b, 1) &&
+        a.line.replace(/\s*x\d+\s*$/, '').length >= P.scLen) strong = true;
+      /* le finestre si sovrappongono: per sommare prove servono finestre distanti almeno accGap secondi */
+      if (a.sim >= P.accSim && a.n >= P.accN && a.line.length >= P.accLen && !this.hist.some(h => h[1] === a.id && t - h[0] < P.accGap)) this.hist.push([t, a.id, a.w, b]);
       while (this.hist.length && this.hist[0][0] <= t - 60) this.hist.shift();
       const same = this.hist.filter(h => h[1] === a.id && h[2] >= P.accRatio * Math.max(h[3], 1));
       if (!strong && same.length >= P.accHits && same.reduce((s, h) => s + h[2], 0) >= P.accSum) strong = true;

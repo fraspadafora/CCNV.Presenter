@@ -1,3 +1,12 @@
+**Suggeritore Canti più veloce**
+- Ascolta ogni 5 secondi invece di 10 (solo mentre le voci cantano). Se il computer è occupato, il giro dopo salta da solo e la proiezione non rallenta.
+- I canti della scaletta (da Planning Center o aggiunti a mano) vengono riconosciuti prima: basta una riga lunga cantata bene.
+- Se spegni il suggeritore mentre sta ascoltando, non compare più una proposta subito dopo.
+- Meno proposte sbagliate: le righe molto brevi e le frasi comuni (per esempio «nel nome di Gesù») non bastano più da sole.
+- Sul culto del 20 dicembre, con le trascrizioni fatte una finestra alla volta come in Proietta: ritardo medio dall'inizio del testo cantato da 31 a 26 secondi, e 15 secondi con i canti in scaletta (massimo 27). Nessuna proposta sbagliata, anche sui culti di novembre.
+- Il modello di riconoscimento resta «base»: è il miglior compromesso sul computer della chiesa.
+
+**Dalla 0.14.5**
 **Suggeritore Canti (dopo le prove sul culto del 20 dicembre)**
 - Va in pausa quando le voci non cantano, guardando i canali «voce»: prima durante la predica restava in ascolto, perché il pastore era più basso della soglia. Ora ascolta solo mentre si canta, e circa metà del culto resta in pausa.
 - Se la pausa dura più di 2 minuti, il canto proposto si chiude: non resta in fascia per tutta la predica.

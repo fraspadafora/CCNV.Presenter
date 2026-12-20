@@ -7,7 +7,7 @@ const { Library, Suggester } = require('./canti-match.js');
 
 const MODEL = { name: 'ggml-base-q5_1.bin', size: 59707625, sha256: '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898',
   url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin' };
-const STEP = 10000, WIN = 30;        // ogni 10 s guarda gli ultimi 30 s, come nelle prove
+const STEP = 5000, WIN = 30;         // ogni 5 s guarda gli ultimi 30 s (se il calcolo dura di più, il giro dopo salta da solo)
 
 function create(o) {
   const dir = path.join(o.dataDir, 'suggeritore'), file = path.join(o.dataDir, 'suggeritore.json');
@@ -136,6 +136,7 @@ function create(o) {
       const wf = path.join(os.tmpdir(), 'proietta-suggeritore.wav');
       fs.writeFileSync(wf, wav16(g.pcm instanceof Int16Array ? g.pcm : new Int16Array(g.pcm)));
       const t0 = Date.now(), r = await whisper(wf), ms = Date.now() - t0;
+      if (!st.on) return;      // spento mentre calcolava: il risultato non serve più
       if (!r.ok) { o.log('suggeritore: whisper', r.err); set({ status: 'errore', msg: 'Il riconoscimento non riesce: ' + r.err }); return; }
       const ev = sug.step(r.text, Date.now() / 1000);
       ev.forEach(e => o.log('suggeritore:', e.k, e.song.title, e.song.sec || ''));
