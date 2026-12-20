@@ -3600,9 +3600,9 @@ function mountRegia(root){
 
   UI.playlist=renderPlaylist; UI.library=renderLibrary; UI.grid=renderGrid; UI.dock=renderDock; UI.pills=pills; UI.toast=toast;
   UI.outs=renderOuts;
-  /* titolo della finestra: «Proietta 0.14 · nome della scaletta · sabato 19 dicembre 2026», aggiornato anche a mezzanotte */
+  /* titolo della finestra: «Proietta 0.14 · domenica 20 dicembre 2026», aggiornato anche a mezzanotte */
   const winTitle=()=>{ let d=''; try{ d=new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}); }catch(e){}
-    document.title=['Proietta '+BOOT.info.version,S.playlist.title,d].filter(Boolean).join('  ·  '); };
+    document.title=['Proietta '+BOOT.info.version,d].filter(Boolean).join('  ·  '); };   // solo la data di oggi: il nome della scaletta conteneva già una data
   UI.title=winTitle; winTitle(); setInterval(winTitle,60000);
   UI.media=()=>{ const it=itemById(S.selId), sub=R.ih.querySelector('.sub'); if(sub&&it&&(it.type==='video'||it.type==='audio')) sub.textContent=itemSub(it); };
   renderPlaylist(); renderLibrary(); renderGrid(); renderDock(); pills(); renderOuts();

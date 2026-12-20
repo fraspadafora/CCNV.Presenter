@@ -1,3 +1,7 @@
+**Correzioni**
+- Nel titolo della finestra c'è solo la data di oggi (prima compariva anche il nome della scaletta, che di solito contiene un'altra data).
+
+**Dalla 0.14.1**
 **Novità**
 - Più spazio in altezza: la barra in alto con «Proietta», la versione e il nome della scaletta non c'è più. Questi dati sono nella barra della finestra di Windows: «Proietta 0.14 · nome della scaletta · data di oggi» (la data si aggiorna da sola).
 - Gli indicatori (Proiettore, Rete, Palco, NDI, Suggeritore) e l'orologio sono in cima alla colonna di destra, sopra il monitor.
