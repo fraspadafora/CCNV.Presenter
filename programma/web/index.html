@@ -3432,6 +3432,9 @@ function mountRegia(root){
         Sg.el.sgSet(!v.on).then(r=>{ if(r){ Sg.v=r; renderSg(); } renderSgPanel(); });
       }}),
       h('span',{class:v.status==='errore'||v.status==='non-disponibile'?'err':'note',role:'status',id:'sg-st',text:st})));
+    box.append(h('label',{class:'chk'},h('input',{type:'checkbox',id:'sg-boot',checked:!!v.atBoot,onchange:e=>{
+      Sg.el.sgBoot&&Sg.el.sgBoot(e.target.checked).then(r=>{ if(r){ Sg.v=r; renderSgPanel(); } });
+    }}),h('span',{text:'Accendi il suggeritore all’avvio di Proietta'})));
     if(v.on&&v.feed) box.append(h('p',{class:'note',text:v.feed+'. I ruoli si cambiano qui sopra, canale per canale.'}));
     if(v.on&&v.last) box.append(h('p',{class:'sg-heard',id:'sg-heard',text:'Ultimo ascolto ('+(v.last.ms/1000).toFixed(1).replace('.',',')+' s di calcolo): «'+(v.last.text||'—')+'»'}));
   }

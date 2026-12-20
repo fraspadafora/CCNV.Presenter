@@ -480,6 +480,7 @@ function start(cfg) {
     if (on && inp.cfg.name && !inp.cfg.on) { inp.cfg.on = true; inSave(); await inApply(); }
     return sugg.setOn(!!on);
   });
+  ipcMain.handle('sg:boot', (e, v) => (isOurs(e.sender) ? sugg.setBoot(!!v) : null));
   ipcMain.handle('sg:reject', (e, id) => (isOurs(e.sender) ? sugg.reject(id) : null));
   ipcMain.handle('sg:scaletta', (e, ids) => { if (isOurs(e.sender)) sugg.scaletta(ids); return true; });
   ipcMain.handle('in:folder', (e, which) => {
@@ -529,7 +530,10 @@ function start(cfg) {
     regia.loadURL(base + '/');
     if (ndi.cfg.schermo || ndi.cfg.testo) setTimeout(ndiApply, 800);        // l'uscita NDI riparte da sola
     if (asioOk && inp.cfg.on && inp.cfg.name) setTimeout(inApply, 1200);     // anche l'ingresso da Dante
-    if (asioOk) setTimeout(() => { sugg.boot(); autoTick(); }, 2500);         // e il suggeritore, se era acceso
+    if (asioOk) setTimeout(async () => {                                      // e il suggeritore, se va acceso all'avvio
+      if (sugg.view().atBoot && inp.cfg.name && !inp.cfg.on) { inp.cfg.on = true; inSave(); try { await inApply(); } catch (e) {} }
+      sugg.boot(); autoTick();
+    }, 2500);
 
     const onScreens = () => { if (outDisplay !== null && !screen.getAllDisplays().some(d => d.id === outDisplay)) closeOutput(); else notify(); };
     screen.on('display-added', onScreens); screen.on('display-removed', onScreens); screen.on('display-metrics-changed', onScreens);

@@ -12,7 +12,9 @@ const STEP = 5000, WIN = 30;         // ogni 5 s guarda gli ultimi 30 s (se il c
 function create(o) {
   const dir = path.join(o.dataDir, 'suggeritore'), file = path.join(o.dataDir, 'suggeritore.json');
   let cfg = { on: false }; try { cfg = Object.assign(cfg, JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (e) {}
-  const st = { on: !!cfg.on, status: 'spento', msg: '', progress: 0, song: null, feed: '', last: null };
+  // atBoot: acceso all'avvio di Proietta (scelta nella scheda); i file di prima avevano solo «on», che valeva come ultimo stato
+  if (typeof cfg.atBoot !== 'boolean') cfg.atBoot = !!cfg.on;
+  const st = { on: !!cfg.atBoot, atBoot: !!cfg.atBoot, status: 'spento', msg: '', progress: 0, song: null, feed: '', last: null };
   const lv = [];                       // livelli degli ultimi 10 s: [ms, rms per canale]
   let sug = new Suggester(null), libM = 0, timer = null, busy = false, prep = null, feedKey = '', scal = [];
 
@@ -20,7 +22,7 @@ function create(o) {
   const modelPath = () => process.env.PROIETTA_WHISPER_MODEL || path.join(dir, MODEL.name);
   const view = () => Object.assign({}, st);
   function set(k) { Object.assign(st, k); o.send(view()); }
-  function save() { try { fs.writeFileSync(file, JSON.stringify({ on: st.on }, null, 2)); } catch (e) {} }
+  function save() { try { fs.writeFileSync(file, JSON.stringify({ atBoot: st.atBoot }, null, 2)); } catch (e) {} }
 
   /* ---------- il modello: dalla cartella Download se c'è già, altrimenti da internet (una volta sola) ---------- */
   function sha(f) { return new Promise((res, rej) => { const h = crypto.createHash('sha256'); fs.createReadStream(f).on('data', d => h.update(d)).on('end', () => res(h.digest('hex'))).on('error', rej); }); }
@@ -163,7 +165,8 @@ function create(o) {
 
   return {
     view: view,
-    async setOn(on) { st.on = !!on; save(); o.log('suggeritore', st.on ? 'acceso' : 'spento'); if (st.on) await start(); else await stop(); return view(); },
+    setBoot(v) { st.atBoot = !!v; save(); o.log('suggeritore all\'avvio:', st.atBoot ? 'acceso' : 'spento'); o.send(view()); return view(); },
+    async setOn(on) { st.on = !!on; o.log('suggeritore', st.on ? 'acceso' : 'spento'); if (st.on) await start(); else await stop(); return view(); },
     reject(id) { sug.rejectSong(String(id), Date.now() / 1000); set({ song: null }); return view(); },
     scaletta(ids) { scal = Array.isArray(ids) ? ids.map(String).slice(0, 200) : []; sug.setScaletta(scal); },
     levels: levels,

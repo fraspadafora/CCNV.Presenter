@@ -1,3 +1,7 @@
+**Novità**
+- Suggeritore Canti: nuova casella «Accendi il suggeritore all’avvio di Proietta», sotto il pulsante di accensione. Se è spuntata, il suggeritore parte da solo all'apertura di Proietta, insieme all'ascolto da Dante. Accendere o spegnere il suggeritore durante il culto non cambia questa scelta.
+
+**Dalla 0.14.7**
 **Correzioni**
 - Canti con «Due colonne» che restavano su una sola colonna (per esempio Júbilo): succedeva quando tutto il testo è in un'unica sezione, come [Strofa 1]. Ora una sezione più lunga di metà testo si divide fra le colonne nei punti dove nel testo c'è una riga vuota.
 
