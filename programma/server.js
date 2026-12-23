@@ -9,7 +9,7 @@ const { WebSocketServer } = require('ws');
 const pco = require('./pco');
 const cover = require('./cover');
 
-const VERSION = '0.14.8';
+const VERSION = '0.15.0';
 const KV_KEYS = ['lib', 'pl', 'theme', 'bibs', 'bibCur', 'bgs', 'ui', 'cats', 'mcat', 'yt', 'logo', 'mvol', 'bguse'];
 const KINDS = {
   video: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi'],
@@ -39,13 +39,62 @@ function start(opts) {
     if (opts.echo) process.stdout.write(line);
   }
   function readJson(file, def) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return def; } }
-  function writeJson(file, val) { const tmp = file + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(val)); fs.renameSync(tmp, file); }
+  /* scrive su un file a parte, aspetta che sia davvero sul disco e poi lo scambia: se manca la corrente resta quello di prima */
+  function writeJson(file, val) {
+    const tmp = file + '.tmp', fd = fs.openSync(tmp, 'w');
+    try { fs.writeFileSync(fd, JSON.stringify(val)); try { fs.fsyncSync(fd); } catch (e) {} } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, file);
+  }
+
+  /* ---------- copie di sicurezza: dati/copie/AAAA-MM-GG, una al giorno, le ultime 14 ----------
+     Canti, scaletta, sfondi, impostazioni dell'aspetto ed elenco dei file. Se un file è rovinato si riprende dalla copia più recente. */
+  const copie = path.join(dataDir, 'copie'), recupero = [];
+  const NOMI = { lib: 'I canti', pl: 'La scaletta', media: 'L’elenco dei file', bgs: 'Gli sfondi', theme: 'L’aspetto del testo', cats: 'Le categorie', yt: 'I video di YouTube', logo: 'Il logo' };
+  const giorni = () => { try { return fs.readdirSync(copie).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort().reverse(); } catch (e) { return []; } };
+  const oggi = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+  /* legge un file; se c'è ma non si capisce lo mette da parte (non si butta niente) e riprende la copia */
+  function readSafe(file, key, def) {
+    let raw; try { raw = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return def; log('non leggo', file, e); return def; }
+    try { return JSON.parse(raw); } catch (e) {}
+    const nome = NOMI[key] || 'Un file (' + key + ')';
+    try { fs.renameSync(file, file + '.rovinato-' + Date.now()); } catch (e) {}
+    for (const g of giorni()) {
+      const v = readJson(path.join(copie, g, path.basename(file)), undefined);
+      if (v === undefined) continue;
+      try { writeJson(file, v); } catch (e) {}
+      log('file rovinato:', file, '— ripreso dalla copia del', g);
+      recupero.push(nome + ': il file era rovinato, ho ripreso la copia del ' + g.split('-').reverse().join('/') + '.');
+      return v;
+    }
+    log('file rovinato:', file, '— nessuna copia');
+    if (NOMI[key]) recupero.push(nome + ': il file era rovinato e non c’è una copia. L’ho messo da parte in dati.');
+    return def;
+  }
+  function copiaDelGiorno() {
+    const g = oggi(), dir = path.join(copie, g);
+    if (fs.existsSync(dir)) return;
+    const tmp = dir + '.tmp';
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
+      let n = 0;
+      KV_KEYS.forEach(k => { if (kv[k] !== undefined) { writeJson(path.join(tmp, k + '.json'), kv[k]); n++; } });
+      if (media.length) { writeJson(path.join(tmp, 'media.json'), media); n++; }
+      if (!n) { fs.rmSync(tmp, { recursive: true, force: true }); return; }
+      fs.renameSync(tmp, dir);
+      giorni().slice(14).forEach(x => fs.rmSync(path.join(copie, x), { recursive: true, force: true }));
+      log('copia di sicurezza:', g, n, 'file');
+    } catch (e) { log('copia di sicurezza non riuscita', e); }
+  }
 
   const kv = {};
-  KV_KEYS.forEach(k => { const v = readJson(path.join(dirs.kv, k + '.json'), undefined); if (v !== undefined) kv[k] = v; });
+  KV_KEYS.forEach(k => { const v = readSafe(path.join(dirs.kv, k + '.json'), k, undefined); if (v !== undefined) kv[k] = v; });
   let settings = readJson(path.join(dataDir, 'impostazioni.json'), {});
-  let media = readJson(path.join(dataDir, 'media.json'), []);
+  let media = readSafe(path.join(dataDir, 'media.json'), 'media', []);
+  if (!Array.isArray(media)) media = [];
+  copiaDelGiorno();
+  const copiaT = setInterval(copiaDelGiorno, 3600000);       // se il programma resta aperto più giorni
   const saveMedia = () => writeJson(path.join(dataDir, 'media.json'), media);
+  let mediaT = 0; const saveMediaSoon = () => { if (!mediaT) mediaT = setTimeout(() => { mediaT = 0; try { saveMedia(); } catch (e) { log('media.json', e); } }, 2000); };
   const saveSettings = () => writeJson(path.join(dataDir, 'impostazioni.json'), settings);
   let lastOut = null, lastOutAt = 0;
 
@@ -54,6 +103,7 @@ function start(opts) {
     return { id: m.id, name: m.name, kind: m.kind, url: '/media/' + m.id + '/' + encodeURIComponent(m.name + '.' + ext(m.path)), missing: !st,
       thumb: m.thumb ? '/anteprima/' + m.id + '?v=' + (m.thumbV || 0) : null,
       size: st ? st.size : 0,
+      dur: st && m.dur > 0 && m.durSize === st.size ? m.dur : null,       // vale finché il file è lo stesso
       /* data di aggiunta: registrata dalla 0.8; per i file più vecchi vale la data del file */
       added: m.added || (st ? Math.round(st.birthtimeMs || st.mtimeMs) : 0) };
   }
@@ -160,7 +210,7 @@ function start(opts) {
     if (p === '/api/boot' && method === 'GET') {
       return send(res, 200, {
         local: local, kv: local ? kv : {}, media: local ? media.map(mediaView) : [], fonts: fontsList(),
-        out: local ? lastOut : null,
+        out: local ? lastOut : null, recupero: local ? recupero : [],
         info: { version: VERSION, port: port, urls: lanUrls(port), pco: !!(pcoCfg().appId && pcoCfg().secret), dataDir: local ? dataDir : '' }
       });
     }
@@ -215,6 +265,13 @@ function start(opts) {
       if (!t) return fail(res, 415, 'non è un\'immagine');
       setThumb(e, buf, t); saveMedia();
       return send(res, 200, mediaView(e));
+    }
+    if ((m = /^\/api\/media\/(\w+)\/durata$/.exec(p)) && method === 'POST') {
+      const e = media.find(x => x.id === m[1]), d = +JSON.parse((await readBody(req, 1 << 10)).toString('utf8')).dur;
+      if (!e) return fail(res, 404, 'file non trovato');
+      if (!(d > 0) || !isFinite(d)) return fail(res, 400, 'durata non valida');
+      try { e.durSize = fs.statSync(e.path).size; e.dur = Math.round(d * 1000) / 1000; saveMediaSoon(); } catch (err) { return fail(res, 404, 'file non trovato'); }
+      return send(res, 200, { ok: true });
     }
     if (p === '/api/logo' && method === 'POST') {
       const e = ext(path.basename(q.get('name') || ''));
@@ -355,7 +412,7 @@ function start(opts) {
     server.on('error', e => { if (e.code === 'EADDRINUSE' && tries++ < 10 && !opts.strictPort) { port++; server.listen(port, opts.host || '0.0.0.0'); } else reject(e); });
     server.on('listening', () => {
       log('Proietta', VERSION, 'in ascolto sulla porta', port, 'dati in', dataDir);
-      resolve({ port: port, version: VERSION, urls: () => lanUrls(port), log: log, stato: () => stato(), close: () => { clearInterval(beat); clients.forEach(c => { try { c.ws.terminate(); } catch (e) {} }); server.close(); } });
+      resolve({ port: port, version: VERSION, urls: () => lanUrls(port), log: log, stato: () => stato(), close: () => { clearInterval(beat); clearInterval(copiaT); if (mediaT) { clearTimeout(mediaT); mediaT = 0; try { saveMedia(); } catch (e) {} } clients.forEach(c => { try { c.ws.terminate(); } catch (e) {} }); server.close(); } });
     });
     server.listen(port, opts.host || '0.0.0.0');
   });

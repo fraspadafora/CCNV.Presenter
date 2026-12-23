@@ -89,6 +89,7 @@ function start(cfg) {
       if (!m) return;
       if (m.t === 'stats') { asio.stats = m; return; }
       if (m.t === 'inlev') { if (regia && !regia.isDestroyed()) regia.webContents.send('in:lev', m); levTrack(m); sugg.levels(m); return; }
+      if (m.t === 'recst' && !m.rec.on) { inp.diary = null; inp.rec = { on: false, err: m.rec.err || '', last: m.rec.dir || '' }; inBroadcast(); return; }
       if (m.t === 'recst') { inp.rec = Object.assign({}, m.rec, { started: inp.rec && inp.rec.started, auto: inp.rec && inp.rec.auto }); inBroadcast(); return; }
       if (m.t === 'log') { alog(m.msg); return; }
       if (m.t === 'error') { alog('errore:', m.msg, m.raw || ''); asio.state.err = m.msg; asioBroadcast(); }
@@ -176,6 +177,7 @@ function start(cfg) {
       if (m.t === 'error') { ndi.err = m.msg; nlog('errore:', m.msg); ndiBroadcast(); }
       else if (m.t === 'open') { ndi.err = ''; nlog('sorgente attiva:', m.name, '(' + m.version + ')'); }
       else if (m.t === 'stats') { ndi.sources = m.sources; ndiBroadcast(); }
+      else if (m.t === 'conns') ndiConns(m.id, m.n);
       else if (m.t === 'log') nlog(m.msg);
     });
     w.on('error', e => nlog('il thread NDI si è fermato:', String(e && e.stack || e)));
@@ -217,8 +219,23 @@ function start(cfg) {
     ndi.wins[kind] = w;
     ndi.sigs[kind] = [c.nome, c.fps, audio].join('|');
   }
+  /* nessuno riceve la sorgente: dopo 10 s la pagina ferma i video e disegna al massimo 2 volte al secondo (testi e immagini si aggiornano comunque);
+     quando arriva un ricevitore riparte subito */
+  function ndiSleep(kind, on) {
+    const w = ndi.wins[kind]; if (!w || w.isDestroyed() || !!w._sleep === on) return;
+    w._sleep = on;
+    try { w.webContents.setFrameRate(on ? 2 : ndi.cfg.fps); w.webContents.send('ndi:riposo', on); if (!on) w.webContents.invalidate(); } catch (e) {}
+    if (!on && ndi.worker) ndi.worker.postMessage({ t: 'sveglia', id: kind });
+    nlog('Proietta - ' + (kind === 'testo' ? 'Testo' : 'Schermo') + ':', on ? 'nessun ricevitore, a riposo' : 'ricevitore collegato, riparte');
+  }
+  function ndiConns(kind, n) {
+    const w = ndi.wins[kind]; if (!w) return;
+    clearTimeout(w._sleepT);
+    if (n > 0) ndiSleep(kind, false); else w._sleepT = setTimeout(() => { if (ndi.wins[kind] === w) ndiSleep(kind, true); }, 10000);
+  }
   function ndiClose(kind) {
     const w = ndi.wins[kind];
+    if (w) clearTimeout(w._sleepT);
     delete ndi.wins[kind]; delete ndi.sigs[kind];
     if (w && !w.isDestroyed()) w.destroy();
     if (ndi.worker) ndi.worker.postMessage({ t: 'close', id: kind });
@@ -423,7 +440,8 @@ function start(cfg) {
         if (!inp.state.open) { if (!inp.cfg.on) { inp.cfg.on = true; inSave(); } await inApply(); }
         if (!inp.state.open) return;
         const r = await inRec(true, true);
-        alog('registrazione automatica:', r.ok ? 'iniziata' : 'non parte — ' + (r.err || ''));
+        if (r.ok) { lev.autoErr = ''; alog('registrazione automatica: iniziata'); }
+        else if (lev.autoErr !== (r.err || '?')) { lev.autoErr = r.err || '?'; alog('registrazione automatica: non parte —', r.err || ''); inp.rec = { on: false, err: r.err || '' }; inBroadcast(); }
         if (r.ok) { const p = progGet(); if (p) { p.stato = 'in corso'; p.iniziata = p.iniziata || new Date().toISOString(); progPut(p); inBroadcast(); } }
       } else if (inp.rec.on && inp.rec.auto) {
         await inRec(false); alog('registrazione automatica: finita');
@@ -494,6 +512,45 @@ function start(cfg) {
   ipcMain.handle('output:open', (e, id) => (isOurs(e.sender) ? openOutput(id) : false));
   ipcMain.handle('output:close', e => { if (isOurs(e.sender)) closeOutput(); return true; });
 
+  /* ---------- carico del computer: una riga nel registro ogni minuto quando si proietta, ogni 10 altrimenti ----------
+     100% = un core del processore; «PC» è tutto il computer. Serve a sapere come lavora davvero durante il culto. */
+  const load = { prev: new Map(), cpu: null, at: 0, n: 0, hist: null };
+  function loadName(p) {
+    if (p.type === 'Browser') return 'principale';
+    if (p.type === 'GPU') return 'grafica';
+    if (p.serviceName === 'Proietta audio' || p.name === 'Proietta audio') return 'ingresso Dante';
+    if (p.type !== 'Tab') return 'altro';
+    const is = w => { try { return w && !w.isDestroyed() && w.webContents.getOSProcessId() === p.pid; } catch (e) { return false; } };
+    if (is(regia)) return 'regia'; if (is(out)) return 'proiettore';
+    return Object.keys(ndi.wins).some(k => is(ndi.wins[k])) ? 'pagina NDI' : 'altro';
+  }
+  function loadTick() {
+    try {
+      const os = require('os'), now = Date.now(), cpu = os.cpus().reduce((a, c) => { const t = c.times; a[0] += t.user + t.nice + t.sys + t.irq; a[1] += t.idle; return a; }, [0, 0]);
+      const by = {}, cur = new Map(), sec = (now - load.at) / 1000; let mem = 0;
+      app.getAppMetrics().forEach(p => {
+        const c = p.cpu.cumulativeCPUUsage, k = loadName(p); mem += p.memory.workingSetSize || 0;
+        if (c != null) { cur.set(p.pid, c); if (load.at && sec > 0) by[k] = (by[k] || 0) + (c - (load.prev.get(p.pid) || 0)) / sec * 100; }
+        else by[k] = (by[k] || 0) + p.cpu.percentCPUUsage * os.cpus().length;
+      });
+      const pc = load.cpu ? Math.round((cpu[0] - load.cpu[0]) / Math.max(1, cpu[0] - load.cpu[0] + cpu[1] - load.cpu[1]) * 100) : null;
+      const lag = load.hist ? Math.round(load.hist.max / 1e6) : 0; if (load.hist) load.hist.reset();
+      const sg = sugg.stats(), rx = ndi.sources.reduce((a, x) => a + (x.conns || 0), 0), first = !load.cpu;
+      load.prev = cur; load.cpu = cpu; load.at = now; load.n++;
+      const live = !!out || rx > 0 || inp.rec.on || sg.n > 0;
+      if (first || (!live && load.n % 10)) return null;
+      const line = 'PC ' + pc + '%; ' + Object.keys(by).map(k => [k, Math.round(by[k])]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0] + ' ' + x[1] + '%').join(', ') +
+        '; memoria ' + Math.round(mem / 1024) + ' MB; attesa massima ' + lag + ' ms; ricevitori NDI ' + rx +
+        (sg.n ? '; suggeritore ' + sg.n + ' ascolti, ' + (sg.ms / 1000).toFixed(1).replace('.', ',') + ' s in media, massimo ' + (sg.max / 1000).toFixed(1).replace('.', ',') + ' s' + (sg.slow ? ', ' + sg.slow + ' troppo lenti' : '') : '');
+      srv.log('carico:', line); return line;
+    } catch (e) { return null; }
+  }
+  function loadStart() {
+    try { load.hist = require('perf_hooks').monitorEventLoopDelay({ resolution: 20 }); load.hist.enable(); } catch (e) {}
+    loadTick(); setInterval(loadTick, +process.env.PROIETTA_CARICO_MS || 60000);
+    setTimeout(() => { try { const g = app.getGPUFeatureStatus(); srv.log('scheda grafica: decodifica video', g.video_decode, '- disegno', g.gpu_compositing, '- rasterizzazione', g.rasterization); } catch (e) {} }, 8000);
+  }
+
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => { ndi.quitting = true; Object.keys(ndi.wins).forEach(k => { try { ndi.wins[k].destroy(); } catch (e) {} }); if (ndi.worker) { try { ndi.worker.terminate(); } catch (e) {} }
     asio.quitting = true; try { if (asio.proc && inp.rec.on) asio.proc.postMessage({ t: 'rec', on: false, id: 0 }); } catch (e) {} try { if (asio.proc) setTimeout(() => { try { asio.proc && asio.proc.kill(); } catch (e) {} }, inp.rec.on ? 400 : 0); } catch (e) {} try { if (srv) srv.close(); } catch (e) {} });
@@ -535,10 +592,11 @@ function start(cfg) {
       sugg.boot(); autoTick();
     }, 2500);
 
+    loadStart();
     const onScreens = () => { if (outDisplay !== null && !screen.getAllDisplays().some(d => d.id === outDisplay)) closeOutput(); else notify(); };
     screen.on('display-added', onScreens); screen.on('display-removed', onScreens); screen.on('display-metrics-changed', onScreens);
 
-    if (process.env.PROIETTA_TEST) require(process.env.PROIETTA_TEST)({ app: app, regia: regia, base: base, srv: srv, openOutput: openOutput, closeOutput: closeOutput, displays: displays, getOut: () => out, asio: asio, ndi: ndi, upd: upd, inp: inp, sugg: sugg, autoTick: autoTick });
+    if (process.env.PROIETTA_TEST) require(process.env.PROIETTA_TEST)({ app: app, regia: regia, base: base, srv: srv, openOutput: openOutput, closeOutput: closeOutput, displays: displays, getOut: () => out, asio: asio, ndi: ndi, upd: upd, inp: inp, sugg: sugg, autoTick: autoTick, ndiConns: ndiConns, loadTick: loadTick });
   });
 }
 

@@ -78,6 +78,7 @@ parentPort.on('message', m => {
     const n = f.length >> 1, pl = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) { pl[i] = f[2 * i]; pl[n + i] = f[2 * i + 1]; }
     try { s.sender.audio(pl, 2, n, m.rate || 48000); s.audioSent += n; } catch (e) {}
+  } else if (m.t === 'sveglia') { const s = srcs.get(m.id); if (s) s.lastNew = 0;      // la pausa non conta come un buco
   } else if (m.t === 'stop') {
     srcs.forEach((s, id) => close(id));
     process.exit(0);
@@ -121,6 +122,11 @@ setInterval(() => {
       ', irregolarità ' + dev.toFixed(1).replace('.', ',') + ' ms' });
   });
 }, 30000);
+
+/* chi riceve: controllato spesso, così quando vMix si collega l'immagine riparte subito */
+setInterval(() => {
+  srcs.forEach((s, id) => { const n = s.sender.connections(); if (n !== s.conns) { s.conns = n; post({ t: 'conns', id: id, n: n }); } });
+}, 300);
 
 setInterval(() => {
   const st = [];

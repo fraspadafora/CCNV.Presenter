@@ -1,3 +1,17 @@
+**Meno lavoro per il computer**
+- Avvio e apertura del proiettore molto più leggeri: la durata di video e brani si legge una volta sola e resta salvata. Prima ogni finestra riapriva tutti i video della libreria a ogni avvio. Al primo avvio di questa versione le durate si leggono in sottofondo, due file per volta.
+- Lo sfondo video si ferma quando è coperto da un video, da un'immagine o dal nero, e riparte quando torna in vista.
+- «Anteprima ferma» vale anche per gli sfondi in movimento: il monitor della regia mostra un'immagine ferma.
+- NDI a riposo quando nessuno riceve la sorgente per 10 secondi. Appena vMix si collega riparte da solo, al punto giusto del video.
+
+**Più sicurezza**
+- Copia di sicurezza ogni giorno di canti, scaletta, sfondi ed elenco dei file, in `dati/copie` (le ultime 14). Se un file è rovinato, Proietta riprende da solo la copia più recente e lo dice; il file rovinato resta da parte.
+- Se la registrazione si ferma da sola (disco quasi pieno, ingresso cambiato) compare un avviso, e la regia non mostra più «Registro». Con meno di 300 MB liberi non parte e spiega perché.
+
+**Per capire come lavora**
+- Nel registro c'è una riga «carico» al minuto quando si proietta: processore e memoria di ogni parte di Proietta e tempi del suggeritore.
+
+**Dalla 0.14.8**
 **Novità**
 - Suggeritore Canti: nuova casella «Accendi il suggeritore all’avvio di Proietta», sotto il pulsante di accensione. Se è spuntata, il suggeritore parte da solo all'apertura di Proietta, insieme all'ascolto da Dante. Accendere o spegnere il suggeritore durante il culto non cambia questa scelta.
 

@@ -576,7 +576,7 @@ function videoBoard(m){
 const Thumbs=(function(){
   const q=[], tried=new WeakSet(); let busy=false;
   function want(m){
-    if(!BOOT.local||!m||m.thumb||m.missing||tried.has(m)||(m.kind!=='video'&&m.kind!=='image')) return;
+    if(!BOOT.local||IS_MAIN||IS_NDI||!m||m.thumb||m.missing||tried.has(m)||(m.kind!=='video'&&m.kind!=='image')) return;
     tried.add(m); q.push(m); setTimeout(next,400);
   }
   function next(){
@@ -611,6 +611,33 @@ const Thumbs=(function(){
     });
   }
   return {want:want};
+})();
+/* durata di video e brani: si legge una volta sola e resta salvata sul computer. Lo fa solo la regia, due file per volta:
+   prima ogni finestra (regia, proiettore, NDI) riapriva tutti i video della libreria a ogni avvio */
+const Durate=(function(){
+  const q=[]; let busy=0, tm=0;
+  const isRegia=()=>BOOT.local&&!IS_MAIN&&!IS_NDI&&view==='regia';
+  function draw(){ clearTimeout(tm); tm=setTimeout(()=>{ UI.playlist(); UI.media(); UI.library(); if(A) A.sync(true); },q.length>4?1500:200); }
+  function read(m){
+    return new Promise(res=>{
+      const p=document.createElement(m.kind); let over=false, to=0;
+      const fin=()=>{ if(over) return; over=true; clearTimeout(to); const d=p.duration; p.onloadedmetadata=p.onerror=null; p.removeAttribute('src'); try{ p.load(); }catch(e){} res(isFinite(d)&&d>0?d:0); };
+      p.preload='metadata'; p.muted=true; p.onloadedmetadata=fin; p.onerror=fin; to=setTimeout(fin,15000);
+      p.src=m.url;
+    });
+  }
+  function pump(){
+    if(!isRegia()) return;
+    while(busy<2&&q.length){
+      const m=q.shift(); if(m.dur>0) continue;
+      busy++;
+      read(m).then(d=>{ if(d){ m.dur=d; draw(); return api('POST','/api/media/'+m.id+'/durata',{dur:d}); } }).catch(()=>{}).then(()=>{ busy--; setTimeout(pump,30); });
+    }
+  }
+  return {
+    want(m){ if((m.kind==='video'||m.kind==='audio')&&!(m.dur>0)){ q.push(m); setTimeout(pump,300); } },
+    pump:pump
+  };
 })();
 const store={
   q:{}, t:0,
@@ -830,23 +857,13 @@ function itemSub(it){
   const sg=songById(it.songId), c=catOf(sg);
   return (c===CAT_SONGS?'Canto':c)+' · '+(n===0?'testo mancante':n===1?(c===CAT_SONGS?'testo intero':'1 slide'):n+' slide');
 }
-let probeT=0;
-function probe(m){
-  if(m.kind!=='video'&&m.kind!=='audio') return;
-  try{
-    const p=document.createElement(m.kind);
-    p.preload='metadata'; p.muted=true;
-    p.onloadedmetadata=()=>{ if(isFinite(p.duration)){ m.dur=p.duration; UI.playlist(); UI.media(); if(A) A.sync(true); clearTimeout(probeT); probeT=setTimeout(()=>UI.library(),300); } };
-    p.src=m.url;
-  }catch(e){}
-}
 function putMedia(m){
-  m.dur=NaN;
+  m.dur=m.dur>0?m.dur:NaN;
   S.missing=S.missing.filter(x=>x.id!==m.id);
   if(m.kind==='video') S.videos[m.id]=m;
   else if(m.kind==='image') S.images[m.id]=m;
   else{ const i=S.audio.tracks.findIndex(t=>t.id===m.id); if(i>=0) S.audio.tracks[i]=m; else S.audio.tracks.push(m); }
-  probe(m); Thumbs.want(m);
+  Durate.want(m); Thumbs.want(m);
   return m;
 }
 function addMedia(f,replaceId,kinds){
@@ -1113,6 +1130,22 @@ function bgNode(b,thumb){
   }
   return n;
 }
+/* lo sfondo fermo per il monitor della regia leggero: l'anteprima del file, senza decodificare il video */
+function bgStill(b){
+  if(b.kind!=='video'){ const n=bgNode(b,false); n.classList.remove('anim-drift'); return n; }
+  const m=S.videos[b.id], n=h('span',{style:'background-color:#000'});
+  if(m&&m.thumb) n.style.backgroundImage='url("'+m.thumb+'")';
+  return n;
+}
+/* uno sfondo video coperto (video, immagine o YouTube a tutto schermo, nero) o senza nessuno che lo guarda sta fermo, e riparte quando torna in vista */
+function bgRun(el,out){
+  const hid=!!out.media||!!out.black||(IS_NDI&&NdiSleep);
+  if(el._bgHid===hid) { if(!hid) play(); return; }
+  el._bgHid=hid; clearTimeout(el._bgT);
+  if(!hid) play();
+  else el._bgT=setTimeout(()=>{ if(el._bgHid) el.children[0].querySelectorAll('video').forEach(v=>v.pause()); },450);   // finita la dissolvenza
+  function play(){ el.children[0].querySelectorAll('video').forEach(v=>{ if(v.paused&&!v.classList.contains('leaving')){ const p=v.play(); if(p&&p.catch) p.catch(()=>{}); } }); }
+}
 function makeText(t){
   const lines=h('div',{class:'st-lines'});
   if(t.blocks){
@@ -1148,6 +1181,9 @@ function fit(el){
   const H=box.clientHeight, W=box.clientWidth; if(!H) return;
   while(f>0.15&&(inner.scrollHeight>H+1||inner.scrollWidth>W+1)){ f-=0.05; box.style.setProperty('--fit',f.toFixed(2)); }
 }
+/* NDI senza ricevitori: la pagina invisibile tiene fermi i video (nessuno li guarda); appena vMix si collega riprende al punto giusto */
+let NdiSleep=false;
+if(IS_NDI&&window.proietta&&window.proietta.onNdiSleep) window.proietta.onNdiSleep(v=>{ NdiSleep=!!v; if(V) V.update(); });
 const YT=[];
 window.addEventListener('message',e=>{
   if(!/^https:\/\/www\.youtube(?:-nocookie)?\.com$/.test(e.origin)) return;
@@ -1204,7 +1240,8 @@ function paintMedia(el,v,o,out){
     const sk=isAsioSink(out.sink)?'':(out.sink||'');
     if(snd&&!n._rsrc&&n.setSinkId&&el._sink!==sk){ el._sink=sk; const p=n.setSinkId(sk); if(p&&p.catch) p.catch(()=>{}); }
     if(fresh||((!snd||IS_NDI)&&v.playing&&Math.abs(n.currentTime-want)>0.7)){ try{ n.currentTime=Math.max(0,want); }catch(e){} }
-    if(v.playing){ if(n.paused&&!n.ended){ const p=n.play(); if(p&&p.catch) p.catch(()=>{}); } }
+    if(IS_NDI&&NdiSleep){ if(!n.paused) n.pause(); }
+    else if(v.playing){ if(n.paused&&!n.ended){ const p=n.play(); if(p&&p.catch) p.catch(()=>{}); } }
     else if(!n.paused) n.pause();
   }else{
     const f=el._yt; if(!f) return;
@@ -1219,8 +1256,9 @@ function paintStage(el,out,o){
   if(!el._init){ el.append(h('div',{class:'st-bg'}),h('div',{class:'st-video'}),h('div',{class:'st-text'}),h('div',{class:'st-logo'}),h('div',{class:'st-black'})); el._init=true; el._bg=''; el._tx=''; el._vd=''; el._lg=''; }
   applyTheme(el,out.theme||S.theme);
   if(o.bg!==false){
-    const k=out.bg?out.bg.id:'';
-    if(el._bg!==k){ el._bg=k; let n=null; if(out.bg){ n=bgNode(out.bg,false); n.classList.add('st-bglayer'); } swapLayer(el.children[0],n,o.anim); }
+    const still=!!(o.lite&&out.bg&&(out.bg.kind==='video'||out.bg.anim)), k=out.bg?out.bg.id+(still?':fermo':''):'';
+    if(el._bg!==k){ el._bg=k; el._bgHid=null; let n=null; if(out.bg){ n=still?bgStill(out.bg):bgNode(out.bg,false); n.classList.add('st-bglayer'); } swapLayer(el.children[0],n,o.anim); }
+    bgRun(el,out);
     paintMedia(el,out.media||null,o,out);
   }
   const t=(out.textOn&&out.text)?out.text:null;
@@ -2446,7 +2484,7 @@ function mountRegia(root){
     root.scrollTop=0; restyleAll();
   }
   let toastT=0;
-  function toast(msg){ R.toast.textContent=msg; R.toast.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>R.toast.classList.remove('show'),2200); }
+  function toast(msg,ms){ R.toast.textContent=msg; R.toast.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>R.toast.classList.remove('show'),ms||2200); }
 
   function select(id){
     S.selId=id; renderPlaylist(); renderLibrary(); renderGrid();
@@ -3332,7 +3370,11 @@ function mountRegia(root){
   /* --- ingresso da Dante: livelli dei canali e registrazione per le prove --- */
   const In={el:window.proietta&&window.proietta.inState?window.proietta:null,v:null,devs:null,lev:null,box:null,bars:[],t:0};
   if(In.el&&BOOT.local&&!IS_NDI){
-    In.el.onIn(v=>{ In.v=v; renderIn(); inTabDot(); });
+    In.el.onIn(v=>{
+      const was=In.v&&In.v.rec&&In.v.rec.err, now=v&&v.rec&&v.rec.err;
+      In.v=v; renderIn(); inTabDot();
+      if(now&&now!==was) toast(now,12000);       // la registrazione si è fermata da sola: si vede da qualunque scheda
+    });
     In.el.onInLev(m=>{ In.lev=m; if(!In.t) In.t=requestAnimationFrame(drawLev); });
     In.el.inState().then(v=>{ In.v=v; renderIn(); inTabDot(); }).catch(()=>{});
   }
@@ -3533,7 +3575,7 @@ function mountRegia(root){
   function monLiteBox(p){
     p.append(h('h3',{class:'out-h',text:'Monitor della regia'}),
       h('label',{class:'chk'},h('input',{type:'checkbox',id:'mon-lite',checked:S.ui.monLite!==false,onchange:e=>{ S.ui.monLite=e.target.checked; R.monForce=null; saveUiSoon(); if(V) V.update(); }}),
-        ' Video in onda con l’anteprima ferma (consuma meno, scalda meno il computer)'),
+        ' Video e sfondi in movimento con l’anteprima ferma (consuma meno, scalda meno il computer)'),
       h('p',{class:'note',text:'È la scelta di partenza: durante un video puoi far scorrere o fermare l’anteprima con il pulsante in basso sul monitor. Il video continua comunque sul proiettore e in NDI, e il tempo trascorso e quello che manca si vedono sul monitor. Vale quando la finestra del proiettore è aperta: senza proiettore il suono esce dalla regia e il video si vede sempre.'}));
   }
   function panelTheme(p){
@@ -3635,6 +3677,7 @@ function mountRegia(root){
   UI.title=winTitle; winTitle(); setInterval(winTitle,60000);
   UI.media=()=>{ const it=itemById(S.selId), sub=R.ih.querySelector('.sub'); if(sub&&it&&(it.type==='video'||it.type==='audio')) sub.textContent=itemSub(it); };
   renderPlaylist(); renderLibrary(); renderGrid(); renderDock(); pills(); renderOuts();
+  if(BOOT.recupero&&BOOT.recupero.length){ const r=BOOT.recupero; BOOT.recupero=null; setTimeout(()=>toast(r.join(' '),20000),1500); }
   Array.prototype.forEach.call(R.nav.children,b=>b.setAttribute('aria-current',String(b.dataset.pane===S.pane)));
   const setTop=()=>root.style.setProperty('--topH','0px');   // la barra in alto non c'è più
   setTop();
@@ -3782,6 +3825,7 @@ function mountView(name){
   V=name==='regia'?mountRegia(root):name==='palco'?mountPalco(root):mountOut(root,name==='testo');
   if(isMaster&&!player._rsrc) Meter.attach(player);
   V.update();
+  if(isMaster) Durate.pump();
   Bus.hello({t:'hello',view:name,main:IS_MAIN,ndi:IS_NDI});
   if(isMaster) sendOut();
 }

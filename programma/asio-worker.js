@@ -173,7 +173,8 @@ function onInputPart(data, base, nch, N) {
 }
 
 function recPush(f, frames, nch, base) {
-  for (const ch of rec.chans) {
+  const cur = rec;
+  for (const ch of cur.chans) {
     const c = ch.i - base;
     if (c < 0 || c >= nch) continue;
     for (let i = 0; i < frames; i++) {
@@ -181,7 +182,7 @@ function recPush(f, frames, nch, base) {
       if (y === null) continue;
       const v = Math.max(-1, Math.min(1, y));
       ch.buf[ch.k++] = v < 0 ? v * 32768 : v * 32767;
-      if (ch.k === ch.buf.length) recFlush(ch);
+      if (ch.k === ch.buf.length) { recFlush(ch); if (rec !== cur) return; }      // si è fermata per un errore di scrittura
     }
   }
   if (base === 0) rec.frames += frames;
@@ -195,17 +196,21 @@ function recFlush(ch) {
 }
 function recDisk() {
   if (!rec) return;
-  try {
-    const s = fs.statfsSync(rec.dir), free = s.bavail * s.bsize;
-    rec.free = free;
-    if (free < 300 * 1048576) recFail('Disco quasi pieno: ho fermato la registrazione per non disturbare il resto.');
-  } catch (e) {}
+  const free = freeBytes(rec.dir); if (free === null) return;
+  rec.free = free;
+  if (free < MIN_FREE) recFail('Disco quasi pieno: ho fermato la registrazione. I file fino a qui sono salvi.');
 }
-function recFail(msg) { if (!rec) return; rec.err = msg; recStop(); post({ t: 'log', msg: 'registrazione fermata: ' + msg }); }
+/* si ferma da sola (disco pieno, ingresso cambiato): lo dico al programma, altrimenti la regia continuerebbe a mostrare «Registro» */
+function recFail(msg) { if (!rec) return; const r = recStop(); post({ t: 'recst', rec: { on: false, dir: r.dir, seconds: r.seconds, err: msg } }); post({ t: 'log', msg: 'registrazione fermata: ' + msg }); }
+const MIN_FREE = 300 * 1048576;
+function freeBytes(dir) { try { const s = fs.statfsSync(dir); return s.bavail * s.bsize; } catch (e) { return null; } }
 function recStart(m) {
   if (rec) recStop();
   const I = inInfo();
   if (!I) return { ok: false, err: 'L’ingresso non è attivo.' };
+  try { fs.mkdirSync(path.dirname(m.dir), { recursive: true }); } catch (e) {}
+  const free = freeBytes(path.dirname(m.dir));
+  if (free !== null && free < MIN_FREE) return { ok: false, err: 'Disco quasi pieno (' + Math.round(free / 1048576) + ' MB liberi): libera spazio per registrare.' };
   try { fs.mkdirSync(m.dir, { recursive: true }); } catch (e) { return { ok: false, err: 'Non riesco a creare la cartella delle registrazioni.' }; }
   const chans = [];
   try {
@@ -369,7 +374,7 @@ function wasapiInputs() {
 function capClose() {
   if (!cap) return;
   const c = cap; cap = null;
-  if (rec) recStop();
+  if (rec) recFail('L’ingresso da Dante è stato cambiato: la registrazione si è fermata.');
   sg = null;
   c.parts.forEach(p => { if (p.timer) clearInterval(p.timer); if (p.rt) { try { p.rt.stop(); } catch (e) {} try { p.rt.closeStream(); } catch (e) {} } });
 }
@@ -458,7 +463,7 @@ function closeDev() {
 let have = { out: null, inp: null };
 function reconcile() {
   if (sameCfg(have, want) && (dev || (!want.out && !want.inp))) return { ok: true, same: true };
-  if (rec) recStop();
+  if (rec && dev && dev.inN) recFail('L’ingresso da Dante è stato cambiato: la registrazione si è fermata.');
   closeDev();
   have = { out: null, inp: null };
   if (!want.out && !want.inp) return { ok: true };

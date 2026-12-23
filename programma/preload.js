@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('proietta', {
   avvioReport: r => ipcRenderer.send('avvio:report', r),
   ndiSet: c => ipcRenderer.invoke('ndi:set', c),
   onNdi: cb => { ipcRenderer.on('ndi', (e, s) => { try { cb(s); } catch (_) {} }); },
+  onNdiSleep: cb => { ipcRenderer.on('ndi:riposo', (e, v) => { try { cb(v); } catch (_) {} }); },
   /* ingresso da Dante: livelli e registrazione per le prove */
   inState: () => ipcRenderer.invoke('in:state'),
   inList: () => ipcRenderer.invoke('in:list'),

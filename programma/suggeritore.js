@@ -15,6 +15,7 @@ function create(o) {
   // atBoot: acceso all'avvio di Proietta (scelta nella scheda); i file di prima avevano solo «on», che valeva come ultimo stato
   if (typeof cfg.atBoot !== 'boolean') cfg.atBoot = !!cfg.on;
   const st = { on: !!cfg.atBoot, atBoot: !!cfg.atBoot, status: 'spento', msg: '', progress: 0, song: null, feed: '', last: null };
+  let ms = { n: 0, tot: 0, max: 0, slow: 0 };        // tempi di calcolo, per la riga «carico» del registro
   const lv = [];                       // livelli degli ultimi 10 s: [ms, rms per canale]
   let sug = new Suggester(null), libM = 0, timer = null, busy = false, prep = null, feedKey = '', scal = [];
 
@@ -137,12 +138,13 @@ function create(o) {
       loadLib();
       const wf = path.join(os.tmpdir(), 'proietta-suggeritore.wav');
       fs.writeFileSync(wf, wav16(g.pcm instanceof Int16Array ? g.pcm : new Int16Array(g.pcm)));
-      const t0 = Date.now(), r = await whisper(wf), ms = Date.now() - t0;
+      const t0 = Date.now(), r = await whisper(wf), took = Date.now() - t0;
+      ms.n++; ms.tot += took; ms.max = Math.max(ms.max, took); if (r.err === 'troppo lento') ms.slow++;
       if (!st.on) return;      // spento mentre calcolava: il risultato non serve più
       if (!r.ok) { o.log('suggeritore: whisper', r.err); set({ status: 'errore', msg: 'Il riconoscimento non riesce: ' + r.err }); return; }
       const ev = sug.step(r.text, Date.now() / 1000);
       ev.forEach(e => o.log('suggeritore:', e.k, e.song.title, e.song.sec || ''));
-      st.last = { ms: ms, text: r.text.slice(0, 200), at: Date.now() };
+      st.last = { ms: took, text: r.text.slice(0, 200), at: Date.now() };
       set({ status: 'ascolto', msg: '', song: sug.cur ? Object.assign({}, sug.cur) : null });
     } catch (e) { o.log('suggeritore: errore', String(e && e.stack || e)); set({ status: 'errore', msg: 'Errore del suggeritore: ' + String(e.message || e) }); }
     finally { busy = false; }
@@ -170,6 +172,7 @@ function create(o) {
     reject(id) { sug.rejectSong(String(id), Date.now() / 1000); set({ song: null }); return view(); },
     scaletta(ids) { scal = Array.isArray(ids) ? ids.map(String).slice(0, 200) : []; sug.setScaletta(scal); },
     levels: levels,
+    stats() { const r = { n: ms.n, ms: ms.n ? ms.tot / ms.n : 0, max: ms.max, slow: ms.slow }; ms = { n: 0, tot: 0, max: 0, slow: 0 }; return r; },
     inputChanged() { feedKey = ''; },
     boot() { if (st.on) start(); }
   };
