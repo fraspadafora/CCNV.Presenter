@@ -1,0 +1,17 @@
+[
+ {
+  "name": "strofa-ascolto.onnx",
+  "size": 29120534,
+  "sha256": "0b8fb1304b6109976038efff5ace81720e00386f3ff6b54ee8c75291ca0a1e11"
+ },
+ {
+  "name": "strofa-testo.onnx",
+  "size": 77561953,
+  "sha256": "c1d352c20c3dbd913ca05992677fee0df20f889df8791d3d221f18e9f478a080"
+ },
+ {
+  "name": "strofa-pezzi.txt",
+  "size": 816730,
+  "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"
+ }
+]

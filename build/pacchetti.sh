@@ -15,7 +15,7 @@ done
 cd ../dist
 mkdir -p win/Proietta mac/Proietta
 cp -r Proietta-win32-x64/. win/Proietta/ && cp -r ../programma win/Proietta/programma
-cp -r Proietta-darwin-arm64/Proietta.app mac/Proietta/ && cp -r ../programma mac/Proietta/programma
+cp -r Proietta-darwin-arm64/Proietta.app mac/Proietta/ && cp -r ../programma mac/Proietta/programma && rm -rf mac/Proietta/programma/ort   # il calcolo della strofa è solo per Windows
 (cd win && zip -r -q -X ../Proietta-$VER-Windows.zip Proietta)
 (cd mac && tar czf ../Proietta-$VER-Mac.tar.gz Proietta)
 (cd .. && zip -r -q -X dist/Proietta-$VER-aggiornamento.zip programma)

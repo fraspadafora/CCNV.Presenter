@@ -11,3 +11,5 @@ Thumbs.db
 build/package-lock.json
 # motore del suggeritore: lo compila l'automazione dei pacchetti
 programma/whisper/
+# calcolo della strofa in risalto (onnxruntime): lo aggiunge l'automazione dei pacchetti
+programma/ort/

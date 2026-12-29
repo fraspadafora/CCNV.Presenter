@@ -57,6 +57,13 @@ button{cursor:pointer}
 .st-blk:last-child{margin-bottom:0}
 .st-lines.cols{column-count:2;column-gap:7%}
 .st-lines.cols-free .st-blk{break-inside:auto}
+.st-lines .st-blk{transition:opacity 2.4s ease-in-out}
+.st-lines.hl .st-blk{opacity:var(--hl-rest,.55);transition-duration:1.6s}
+.st-lines.hl .st-blk.hl-on{opacity:1}
+.sfbar{display:flex;align-items:center;gap:8px;min-height:30px}
+.sfbar .btn{flex:none}
+.sfbar .note{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sfbar .note.is-on{color:var(--text,inherit);font-weight:600}
 .st-bglayer{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background-size:cover;background-position:center}
 .st-text{position:absolute;inset:7%}
 .st-box{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:var(--vp,center)}
@@ -1024,7 +1031,27 @@ function liveInfo(){
   info.slide=S.live.idx+1; info.totali=slidesOf(it).length;
   return info;
 }
-function sendOut(){ const o=S.out; o.vol=masterVol(); o.info=liveInfo(); o.theme=S.theme; o.logo=logoOut(); o.meter=S.ui.meter!==false; o.sink=S.ui.sink||''; o.audioAt=audioTarget(); o.ptr=S.live; Bus.send({t:'out',out:o}); }
+/* strofa in risalto: dice al programma che canto è in onda (solo con il testo intero) e riceve la strofa riconosciuta */
+const Sf={el:window.proietta&&window.proietta.sfState&&BOOT.local&&!IS_NDI&&!IS_MAIN?window.proietta:null,v:null,key:'',n:0,song:null};
+function sfSync(){
+  const o=S.out, it=S.live.itemId?itemById(S.live.itemId):null, sg=it&&it.type==='song'?songById(it.songId):null;
+  const ok=!!(sg&&catOf(sg)===CAT_SONGS&&o.text&&o.text.blocks&&o.text.blocks.length>1&&o.textOn&&!o.black&&!o.media);
+  const k=ok?sg.id+'\n'+o.text.blocks.join('\n\n'):'';
+  if(k!==Sf.key){ Sf.key=k; Sf.n++; o.hl=null; Sf.song=ok?{id:String(Sf.n)+'·'+sg.id,sg:sg}:null;
+    if(Sf.el) Sf.el.sfSong(ok?{key:Sf.song.id,title:sg.title,blocks:o.text.blocks}:null).catch(()=>{}); if(UI.strofa) setTimeout(UI.strofa,0); }
+}
+function sfIn(v){
+  Sf.v=v; const h=v&&v.on&&Sf.song&&v.key===Sf.song.id&&v.blk!=null?v.blk:null;
+  if((S.out.hl==null?null:S.out.hl)!==h){ S.out.hl=h; pushOut(); }
+  if(UI.strofa) UI.strofa();
+}
+/* il nome della strofa: l'etichetta della sezione, se i blocchi corrispondono alle sezioni, altrimenti il primo verso */
+function sfName(i){
+  const t=S.out.text, sg=Sf.song&&Sf.song.sg; if(i==null||!t||!t.blocks) return '';
+  if(sg&&sg.sections.length===t.blocks.length&&sg.sections[i]) return sg.sections[i].label;
+  return '«'+String(t.blocks[i]||'').split('\n')[0]+'»';
+}
+function sendOut(){ const o=S.out; if(isMaster) sfSync(); o.vol=masterVol(); o.info=liveInfo(); o.theme=S.theme; o.logo=logoOut(); o.meter=S.ui.meter!==false; o.sink=S.ui.sink||''; o.audioAt=audioTarget(); o.ptr=S.live; Bus.send({t:'out',out:o}); }
 function pushOut(){ sendOut(); if(V) V.update(); }
 
 /* ================= collegamento fra schede ================= */
@@ -1106,6 +1133,7 @@ function applyTheme(el,th){
   st.setProperty('--tab',th.alignBible||'left');
   st.setProperty('--tt',th.upper?'uppercase':'none');
   st.setProperty('--sh',th.shadow?'0 .06em .22em rgba(0,0,0,.8),0 0 .7em rgba(0,0,0,.45)':'none');
+  st.setProperty('--hl-rest',String((th.hlRest||55)/100));
   st.setProperty('--vp',{alto:'flex-start',centro:'center',basso:'flex-end'}[th.vpos]||'center');
 }
 function bgNode(b,thumb){
@@ -1264,6 +1292,12 @@ function paintStage(el,out,o){
   const t=(out.textOn&&out.text)?out.text:null;
   const tk=t?JSON.stringify([t.lines,t.parts,t.ref,t.cols]):'';
   if(el._tx!==tk){ el._tx=tk; swapLayer(el.children[2],t?makeText(t):null,o.anim); }
+  /* strofa in risalto: le altre si abbassano appena; senza una strofa sicura si vede tutto il canto come sempre. Il testo non si sposta mai */
+  const hb=t&&t.blocks&&out.hl!=null&&out.hl<t.blocks.length?out.hl:-1;
+  if(el._hl!==hb||(hb>=0&&el._hlTx!==tk)){
+    el._hl=hb; el._hlTx=tk; const ln=el.children[2].querySelector('.st-box:not(.leaving) .st-lines');
+    if(ln){ ln.classList.toggle('hl',hb>=0); if(hb>=0) Array.prototype.forEach.call(ln.children,(p,i)=>p.classList.toggle('hl-on',i===hb)); }
+  }
   const lg=(!el.classList.contains('key')&&out.logo&&out.logo.url)?out.logo:null, lh=el.children[3];
   const lk=lg?[lg.url,lg.pos,lg.size,lg.margin,lg.opacity].join('|'):'';
   if(el._lg!==lk){
@@ -2425,6 +2459,19 @@ function mountRegia(root){
     onclick:()=>{ S.ui.mute=!S.ui.mute; volRow(); outVolChanged(); }});
   R.volRow=h('div',{class:'volrow'},h('label',{class:'lab',for:'out-vol',text:'Volume'}),R.vol,R.volPct,R.mute);
   volRow();
+  R.sfBtn=h('button',{class:'btn btn--sm',type:'button',id:'sf-on',title:'Con il testo intero di un canto in onda, mette in risalto sugli schermi la strofa che si sta cantando',onclick:()=>{
+    const v=Sf.v; if(!Sf.el||!v) return; R.sfBtn.disabled=true;
+    Sf.el.sfSet(!v.on).then(q=>{ if(q) sfIn(q); }).catch(()=>{}).then(()=>{ R.sfBtn.disabled=false; });
+  }});
+  R.sfTxt=h('p',{class:'note',role:'status'});
+  R.sf=h('div',{class:'sfbar',hidden:true},R.sfBtn,R.sfTxt);
+  UI.strofa=()=>{
+    const v=Sf.v, show=!!(Sf.el&&v&&v.status!=='non-disponibile'&&Sf.song);
+    R.sf.hidden=!show; renderSfPanel(); if(!show) return;
+    R.sfBtn.setAttribute('aria-pressed',String(!!v.on)); R.sfBtn.classList.toggle('btn--cue',!!v.on); R.sfBtn.textContent='Strofa in risalto';
+    const hl=S.out.hl; R.sfTxt.classList.toggle('is-on',!!v.on&&hl!=null);
+    const m=sfState(); R.sfTxt.textContent=m; R.sfTxt.title=m;
+  };
   R.live=h('div',{class:'livebox'},
     h('div',{class:'mon-h'},R.tally,R.monLab),
     h('div',{class:'monbox'},h('div',{class:'mon'},R.mon,R.monBar),R.meter,R.volRow),
@@ -2436,7 +2483,7 @@ function mountRegia(root){
       h('button',{class:'btn',text:'Togli sfondo',onclick:()=>runCmd('clearBg')}),
       h('button',{class:'btn',text:'Togli tutto',onclick:()=>runCmd('clearAll')}),
       R.black),
-    R.au);
+    R.sf,R.au);
 
   /* prossima, timer, messaggio, uscite */
   R.next=h('div',{class:'stage'});
@@ -3461,6 +3508,27 @@ function mountRegia(root){
       title:v.msg||'Suggeritore dei canti: clic per le impostazioni',role:'button',tabindex:0,
       onclick:()=>{ S.dockTab='ingressi'; renderDock(); if(isNarrow()) setPane('strumenti'); }},h('i'),'Suggeritore · '+lab);
   }
+  function sfState(){
+    const v=Sf.v; if(!v||!v.on) return 'Spenta: testo intero';
+    if(v.status==='scarico') return 'Scarico il modello… '+(v.progress||0)+'%';
+    if(v.status==='ascolto'&&S.out.hl!=null) return sfName(S.out.hl);
+    return v.msg||(v.status==='ascolto'?'Ascolto: testo intero':'');
+  }
+  function renderSfPanel(){
+    const box=Sf.box; if(!box||!box.isConnected) return;
+    if(box.contains(document.activeElement)&&document.activeElement.type==='range'){ if(Sf.st) Sf.st.textContent=sfState(); return; }
+    box.replaceChildren(h('h3',{class:'out-h',text:'Strofa in risalto'}));
+    const v=Sf.v;
+    if(!Sf.el||!v||v.status==='non-disponibile'){ box.append(h('p',{class:'note',text:'La strofa in risalto funziona con il programma installato su Windows.'})); return; }
+    box.append(h('p',{class:'note',text:'Quando è in onda il testo intero di un canto, ascolta le voci e mette in risalto, su tutti gli schermi, la strofa che si sta cantando: le altre si abbassano appena. Se non è sicuro si vede tutto il canto come sempre. Lavora sul computer, senza internet; la prima volta scarica il modello (circa 110 MB).'}));
+    Sf.st=h('span',{class:v.status==='errore'?'err':'note',role:'status',id:'sf-st',text:sfState()});
+    box.append(h('div',{class:'bar'},h('button',{class:'btn'+(v.on?' btn--cue':''),type:'button',id:'sf-panel-on','aria-pressed':String(!!v.on),text:v.on?'Strofa in risalto accesa':'Accendi la strofa in risalto',onclick:e=>{
+      e.currentTarget.disabled=true; Sf.el.sfSet(!v.on).then(q=>{ if(q) sfIn(q); renderSfPanel(); }).catch(()=>renderSfPanel()); }}),Sf.st));
+    const val=S.theme.hlRest||55, out=h('output',{class:'vol-pct',for:'sf-rest',text:val+'%'});
+    box.append(h('div',{class:'bar'},h('label',{class:'lab',for:'sf-rest',text:'Luce delle altre strofe'}),
+      h('input',{type:'range',id:'sf-rest',min:30,max:85,step:5,value:val,oninput:e=>{ S.theme.hlRest=+e.target.value; out.textContent=e.target.value+'%'; saveTheme(); restyleAll(); pushOut(); }}),out));
+  }
+  if(Sf.el){ Sf.el.onSf(sfIn); Sf.el.sfState().then(v=>{ if(v) sfIn(v); }).catch(()=>{}); }
   function renderSgPanel(){
     const box=Sg.box; if(!box||!box.isConnected) return;
     box.replaceChildren(h('h3',{class:'out-h',text:'Suggeritore delle canzoni'}));
@@ -3481,7 +3549,7 @@ function mountRegia(root){
     if(v.on&&v.last) box.append(h('p',{class:'sg-heard',id:'sg-heard',text:'Ultimo ascolto ('+(v.last.ms/1000).toFixed(1).replace('.',',')+' s di calcolo): «'+(v.last.text||'—')+'»'}));
   }
   function panelIn(p){
-    Sg.box=h('div',{class:'sg-box'}); p.append(Sg.box); renderSgPanel();
+    Sf.box=h('div',{class:'sg-box'}); Sg.box=h('div',{class:'sg-box'}); p.append(Sg.box,Sf.box); renderSgPanel(); renderSfPanel();
     p.append(h('p',{class:'note',style:'margin-top:18px',text:'Qui sotto Proietta ascolta i canali che arrivano da Dante (voci, pastori, mix dello streaming), che servono al suggeritore, e li può registrare per le prove. È separato dalla riproduzione di brani e video, che resta nella scheda Audio.'}),inPanel());
     renderIn();   // il riquadro ora è nella pagina: va disegnato qui
   }

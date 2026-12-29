@@ -7,7 +7,7 @@ const { Library, Suggester } = require('./canti-match.js');
 
 const MODEL = { name: 'ggml-base-q5_1.bin', size: 59707625, sha256: '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898',
   url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin' };
-const STEP = 5000, WIN = 30;         // ogni 5 s guarda gli ultimi 30 s (se il calcolo dura di più, il giro dopo salta da solo)
+const STEP = 5000, CALM = 20000, WIN = 30;         // ogni 5 s guarda gli ultimi 30 s (se il calcolo dura di più, il giro dopo salta da solo)
 
 function create(o) {
   const dir = path.join(o.dataDir, 'suggeritore'), file = path.join(o.dataDir, 'suggeritore.json');
@@ -17,7 +17,7 @@ function create(o) {
   const st = { on: !!cfg.atBoot, atBoot: !!cfg.atBoot, status: 'spento', msg: '', progress: 0, song: null, feed: '', last: null };
   let ms = { n: 0, tot: 0, max: 0, slow: 0 };        // tempi di calcolo, per la riga «carico» del registro
   const lv = [];                       // livelli degli ultimi 10 s: [ms, rms per canale]
-  let sug = new Suggester(null), libM = 0, timer = null, busy = false, prep = null, feedKey = '', scal = [];
+  let sug = new Suggester(null), libM = 0, timer = null, busy = false, prep = null, feedKey = '', scal = [], need = false, lastRun = 0;   // need: l'ascolto serve anche alla strofa in risalto
 
   const bin = () => process.env.PROIETTA_WHISPER || path.join(o.codeDir, 'whisper', process.platform + '-' + process.arch, process.platform === 'win32' ? 'whisper-cli.exe' : 'whisper-cli');
   const modelPath = () => process.env.PROIETTA_WHISPER_MODEL || path.join(dir, MODEL.name);
@@ -70,7 +70,7 @@ function create(o) {
     return { chans: ch, label: ch.length ? (what === 'voci' ? 'Ascolta le voci: ' : 'Nessun canale «voce»: ascolta il mix: ') + ch.map(i => I.ch[i].label).join(', ') : '' };
   }
   async function syncFeed() {
-    const f = st.on ? feed() : { chans: [], label: '' }, key = f.chans.join(',');
+    const f = st.on || need ? feed() : { chans: [], label: '' }, key = f.chans.join(',');
     if (key === feedKey) return f;
     feedKey = key; await o.call({ t: 'sugg', chans: f.chans }); st.feed = f.label;
     return f;
@@ -78,7 +78,7 @@ function create(o) {
 
   /* ---------- predica e silenzio: lì non serve trascrivere ---------- */
   function levels(m) {
-    if (!st.on || !m || !m.rms) return;
+    if (!(st.on || need) || !m || !m.rms) return;
     const now = Date.now(); lv.push([now, m.rms]); while (lv.length && lv[0][0] < now - 10000) lv.shift();
   }
   function moment() {
@@ -120,6 +120,7 @@ function create(o) {
   }
   async function tick() {
     if (!st.on || busy || prep) return;
+    if (o.calm && o.calm() && Date.now() - lastRun < CALM) return;      // la strofa in onda è già riconosciuta: il canto è quello, basta controllare ogni tanto
     busy = true;
     try {
       const I = o.input();
@@ -138,7 +139,7 @@ function create(o) {
       loadLib();
       const wf = path.join(os.tmpdir(), 'proietta-suggeritore.wav');
       fs.writeFileSync(wf, wav16(g.pcm instanceof Int16Array ? g.pcm : new Int16Array(g.pcm)));
-      const t0 = Date.now(), r = await whisper(wf), took = Date.now() - t0;
+      const t0 = lastRun = Date.now(), r = await whisper(wf), took = Date.now() - t0;
       ms.n++; ms.tot += took; ms.max = Math.max(ms.max, took); if (r.err === 'troppo lento') ms.slow++;
       if (!st.on) return;      // spento mentre calcolava: il risultato non serve più
       if (!r.ok) { o.log('suggeritore: whisper', r.err); set({ status: 'errore', msg: 'Il riconoscimento non riesce: ' + r.err }); return; }
@@ -160,8 +161,8 @@ function create(o) {
   }
   async function stop() {
     if (timer) { clearInterval(timer); timer = null; }
-    feedKey = ''; lv.length = 0; sug.clear();
-    try { await o.call({ t: 'sugg', chans: [] }); } catch (e) {}
+    sug.clear();
+    if (!need) { feedKey = ''; lv.length = 0; try { await o.call({ t: 'sugg', chans: [] }); } catch (e) {} }
     set({ status: 'spento', msg: '', song: null, feed: '' });
   }
 
@@ -174,6 +175,8 @@ function create(o) {
     levels: levels,
     stats() { const r = { n: ms.n, ms: ms.n ? ms.tot / ms.n : 0, max: ms.max, slow: ms.slow }; ms = { n: 0, tot: 0, max: 0, slow: 0 }; return r; },
     inputChanged() { feedKey = ''; },
+    /* l'orecchio è uno solo: la strofa in risalto usa gli stessi canali e gli stessi livelli, anche a suggeritore spento */
+    ear: { need(v) { v = !!v; if (v === need) return; need = v; if (!need && !st.on) { feedKey = ''; lv.length = 0; o.call({ t: 'sugg', chans: [] }).catch(() => {}); } }, sync: syncFeed, moment: moment },
     boot() { if (st.on) start(); }
   };
 }

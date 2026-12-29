@@ -7,6 +7,7 @@ const { Worker } = require('worker_threads');
 const server = require('./server');
 const updater = require('./aggiorna');
 const suggeritore = require('./suggeritore');
+const strofa = require('./strofa');
 
 function start(cfg) {
   const preload = path.join(cfg.codeDir, 'preload.js');
@@ -483,7 +484,17 @@ function start(cfg) {
   const sugg = suggeritore.create({ dataDir: cfg.dataDir, codeDir: cfg.codeDir, log: (...a) => alog(...a), call: (m, ms) => asioCall(m, ms),
     input: () => ({ open: !!inp.state.open, inN: inp.state.inN || 0, ch: inp.cfg.ch }),
     send: v => { if (regia && !regia.isDestroyed()) regia.webContents.send('sg:state', v); },
-    fetch: u => net.fetch(u) });
+    fetch: u => net.fetch(u), calm: () => segui.calm() });
+  /* ---------- strofa in risalto: la regia dice che canto è in onda, qui si riconosce la strofa ---------- */
+  const segui = strofa.create({ dataDir: cfg.dataDir, codeDir: cfg.codeDir, log: (...a) => alog(...a), call: (m, ms) => asioCall(m, ms), ear: sugg.ear,
+    input: () => ({ open: !!inp.state.open }),
+    send: v => { if (regia && !regia.isDestroyed()) regia.webContents.send('sf:state', v); },
+    fetch: u => net.fetch(u),
+    fork: (f, env) => { const p = utilityProcess.fork(f, [], { serviceName: 'Proietta strofa', stdio: 'pipe', env: Object.assign({}, process.env, env) }); [p.stdout, p.stderr].forEach(q => { if (q) q.on('data', d => alog('strofa:', String(d).trim().slice(0, 400))); }); return p; } });
+  const earOn = async () => { if (inp.cfg.name && !inp.cfg.on) { inp.cfg.on = true; inSave(); try { await inApply(); } catch (e) {} } };
+  ipcMain.handle('sf:state', e => (isOurs(e.sender) ? segui.view() : null));
+  ipcMain.handle('sf:set', async (e, on) => { if (!isOurs(e.sender) || !asioOk) return segui.view(); if (on) await earOn(); return segui.setOn(!!on); });
+  ipcMain.handle('sf:song', (e, s) => { if (isOurs(e.sender) && asioOk) segui.song(s); return true; });
   ipcMain.handle('in:prog', (e, p) => {
     if (!isOurs(e.sender) || !asioOk) return inView();
     if (!p) { const q = progGet(); if (q && progActive(q)) { q.stato = 'annullata'; progPut(q); alog('registrazione programmata: annullata'); } }
@@ -519,6 +530,7 @@ function start(cfg) {
     if (p.type === 'Browser') return 'principale';
     if (p.type === 'GPU') return 'grafica';
     if (p.serviceName === 'Proietta audio' || p.name === 'Proietta audio') return 'ingresso Dante';
+    if (p.serviceName === 'Proietta strofa' || p.name === 'Proietta strofa') return 'strofa';
     if (p.type !== 'Tab') return 'altro';
     const is = w => { try { return w && !w.isDestroyed() && w.webContents.getOSProcessId() === p.pid; } catch (e) { return false; } };
     if (is(regia)) return 'regia'; if (is(out)) return 'proiettore';
@@ -535,13 +547,14 @@ function start(cfg) {
       });
       const pc = load.cpu ? Math.round((cpu[0] - load.cpu[0]) / Math.max(1, cpu[0] - load.cpu[0] + cpu[1] - load.cpu[1]) * 100) : null;
       const lag = load.hist ? Math.round(load.hist.max / 1e6) : 0; if (load.hist) load.hist.reset();
-      const sg = sugg.stats(), rx = ndi.sources.reduce((a, x) => a + (x.conns || 0), 0), first = !load.cpu;
+      const sg = sugg.stats(), sf = segui.stats(), rx = ndi.sources.reduce((a, x) => a + (x.conns || 0), 0), first = !load.cpu;
       load.prev = cur; load.cpu = cpu; load.at = now; load.n++;
-      const live = !!out || rx > 0 || inp.rec.on || sg.n > 0;
+      const live = !!out || rx > 0 || inp.rec.on || sg.n > 0 || sf.n > 0;
       if (first || (!live && load.n % 10)) return null;
       const line = 'PC ' + pc + '%; ' + Object.keys(by).map(k => [k, Math.round(by[k])]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0] + ' ' + x[1] + '%').join(', ') +
         '; memoria ' + Math.round(mem / 1024) + ' MB; attesa massima ' + lag + ' ms; ricevitori NDI ' + rx +
-        (sg.n ? '; suggeritore ' + sg.n + ' ascolti, ' + (sg.ms / 1000).toFixed(1).replace('.', ',') + ' s in media, massimo ' + (sg.max / 1000).toFixed(1).replace('.', ',') + ' s' + (sg.slow ? ', ' + sg.slow + ' troppo lenti' : '') : '');
+        (sg.n ? '; suggeritore ' + sg.n + ' ascolti, ' + (sg.ms / 1000).toFixed(1).replace('.', ',') + ' s in media, massimo ' + (sg.max / 1000).toFixed(1).replace('.', ',') + ' s' + (sg.slow ? ', ' + sg.slow + ' troppo lenti' : '') : '') +
+        (sf.n ? '; strofa ' + sf.n + ' ascolti, ' + (sf.tot / sf.n / 1000).toFixed(1).replace('.', ',') + ' s in media, massimo ' + (sf.max / 1000).toFixed(1).replace('.', ',') + ' s, accesa ' + Math.round(sf.lit / Math.max(1, sf.on) * 100) + '% del canto' : '');
       srv.log('carico:', line); return line;
     } catch (e) { return null; }
   }
@@ -553,7 +566,7 @@ function start(cfg) {
 
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => { ndi.quitting = true; Object.keys(ndi.wins).forEach(k => { try { ndi.wins[k].destroy(); } catch (e) {} }); if (ndi.worker) { try { ndi.worker.terminate(); } catch (e) {} }
-    asio.quitting = true; try { if (asio.proc && inp.rec.on) asio.proc.postMessage({ t: 'rec', on: false, id: 0 }); } catch (e) {} try { if (asio.proc) setTimeout(() => { try { asio.proc && asio.proc.kill(); } catch (e) {} }, inp.rec.on ? 400 : 0); } catch (e) {} try { if (srv) srv.close(); } catch (e) {} });
+    asio.quitting = true; segui.quit(); try { if (asio.proc && inp.rec.on) asio.proc.postMessage({ t: 'rec', on: false, id: 0 }); } catch (e) {} try { if (asio.proc) setTimeout(() => { try { asio.proc && asio.proc.kill(); } catch (e) {} }, inp.rec.on ? 400 : 0); } catch (e) {} try { if (srv) srv.close(); } catch (e) {} });
   process.on('uncaughtException', e => { try { if (srv) srv.log('errore', e); } catch (_) {} });
 
   app.whenReady().then(async () => {
@@ -588,15 +601,15 @@ function start(cfg) {
     if (ndi.cfg.schermo || ndi.cfg.testo) setTimeout(ndiApply, 800);        // l'uscita NDI riparte da sola
     if (asioOk && inp.cfg.on && inp.cfg.name) setTimeout(inApply, 1200);     // anche l'ingresso da Dante
     if (asioOk) setTimeout(async () => {                                      // e il suggeritore, se va acceso all'avvio
-      if (sugg.view().atBoot && inp.cfg.name && !inp.cfg.on) { inp.cfg.on = true; inSave(); try { await inApply(); } catch (e) {} }
-      sugg.boot(); autoTick();
+      if (sugg.view().atBoot || segui.wants()) await earOn();
+      sugg.boot(); segui.boot(); autoTick();
     }, 2500);
 
     loadStart();
     const onScreens = () => { if (outDisplay !== null && !screen.getAllDisplays().some(d => d.id === outDisplay)) closeOutput(); else notify(); };
     screen.on('display-added', onScreens); screen.on('display-removed', onScreens); screen.on('display-metrics-changed', onScreens);
 
-    if (process.env.PROIETTA_TEST) require(process.env.PROIETTA_TEST)({ app: app, regia: regia, base: base, srv: srv, openOutput: openOutput, closeOutput: closeOutput, displays: displays, getOut: () => out, asio: asio, ndi: ndi, upd: upd, inp: inp, sugg: sugg, autoTick: autoTick, ndiConns: ndiConns, loadTick: loadTick });
+    if (process.env.PROIETTA_TEST) require(process.env.PROIETTA_TEST)({ app: app, regia: regia, base: base, srv: srv, openOutput: openOutput, closeOutput: closeOutput, displays: displays, getOut: () => out, asio: asio, ndi: ndi, upd: upd, inp: inp, sugg: sugg, segui: segui, autoTick: autoTick, ndiConns: ndiConns, loadTick: loadTick });
   });
 }
 

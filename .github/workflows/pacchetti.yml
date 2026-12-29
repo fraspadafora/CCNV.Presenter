@@ -41,8 +41,49 @@ jobs:
         with:
           name: whisper-win32-x64
           path: out/whisper-cli.exe
+  # il motore di calcolo della strofa in risalto (onnxruntime per Node) e il suo modello, provati su Windows prima di pubblicarli
+  strofa:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Prepara il modello
+        shell: bash
+        run: |
+          pip install -q onnx==1.24.0 numpy==2.5.3
+          python build/modello_strofa.py modello --prova=prova.wav
+      - name: Motore di calcolo (solo i file che servono)
+        shell: bash
+        run: |
+          mkdir ort && cd ort && echo '{}' > package.json
+          npm install --no-audit --no-fund --ignore-scripts onnxruntime-node@1.31.1
+          cd node_modules/onnxruntime-node/bin/napi-v6
+          rm -rf darwin linux win32/arm64 win32/x64/DirectML.dll win32/x64/dxcompiler.dll win32/x64/dxil.dll
+          # le librerie di Visual C++ accanto al motore: così non dipende da quello che c'è sul computer
+          for f in msvcp140 msvcp140_1 msvcp140_atomic_wait vcruntime140 vcruntime140_1; do cp "/c/Windows/System32/$f.dll" win32/x64/; done
+          cd ../../../..
+          for d in node_modules/* node_modules/.[a-z]*; do case "$d" in */onnxruntime-node|*/onnxruntime-common) ;; *) rm -rf "$d";; esac; done
+          rm -rf node_modules/onnxruntime-node/{lib,script}
+          find node_modules -name '*.map' -delete -o -name '*.d.ts' -delete
+          ls node_modules && ls -la node_modules/onnxruntime-node/bin/napi-v6/win32/x64
+      - name: Prova del riconoscimento
+        shell: bash
+        run: PROIETTA_ORT="$PWD/ort/node_modules" PROIETTA_STROFA_MODELLO="$PWD/modello" PROVA_WAV="$PWD/prova.wav" node test/strofa_test.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ort-win32-x64
+          path: ort/node_modules
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modello-strofa
+          path: modello
   pacchetti:
-    needs: whisper
+    needs: [whisper, strofa]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,6 +91,14 @@ jobs:
         with:
           name: whisper-win32-x64
           path: programma/whisper/win32-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: ort-win32-x64
+          path: programma/ort/node_modules
+      - uses: actions/download-artifact@v4
+        with:
+          name: modello-strofa
+          path: modello
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -73,8 +122,10 @@ jobs:
 
           Istruzioni complete nel README.
           NOTE
+          # il modello della strofa in risalto è un file di questa versione: programma/strofa.js dice in quale Release sta
+          MOD=""; grep -q "releases/download/$TAG/" programma/strofa.js && MOD="modello/strofa-ascolto.onnx modello/strofa-testo.onnx modello/strofa-pezzi.txt"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.zip dist/*.tar.gz --clobber
+            gh release upload "$TAG" dist/*.zip dist/*.tar.gz $MOD --clobber
           else
-            gh release create "$TAG" dist/*.zip dist/*.tar.gz --title "Proietta $VER" --notes-file note.md --target "$GITHUB_SHA"
+            gh release create "$TAG" dist/*.zip dist/*.tar.gz $MOD --title "Proietta $VER" --notes-file note.md --target "$GITHUB_SHA"
           fi
