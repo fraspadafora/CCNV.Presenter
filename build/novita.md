@@ -1,3 +1,8 @@
+**Registrazioni per le prove**
+- Si possono programmare più registrazioni, ognuna in una data scelta: in Strumenti → Suggeritore Canti si aggiungono e si annullano una per una. Finita una, si passa alla data dopo; finito l'elenco non si registra più.
+- Se fermi una registrazione a mano, quel giorno non riparte e le date dopo restano programmate.
+
+**Dalla 0.16.0**
 **Strofa in risalto (nuovo)**
 - Con il testo intero di un canto in onda, Proietta ascolta le voci da Dante, riconosce la strofa che si sta cantando e la mette in risalto su tutti gli schermi: le altre si abbassano appena, con una dissolvenza lenta. Il testo non si sposta mai.
 - Se non è sicuro, o se si parla, si vede tutto il canto come sempre.

@@ -332,7 +332,7 @@ function start(cfg) {
   let inCfg0 = null; try { inCfg0 = JSON.parse(fs.readFileSync(IN_FILE, 'utf8')); } catch (e) {}
   const inp = { cfg: inClean(inCfg0), state: { open: false, rate: 0, inN: 0, inMax: 0, err: '' }, rec: { on: false }, diary: null };
   function inSave() { try { fs.writeFileSync(IN_FILE, JSON.stringify(inp.cfg, null, 2)); } catch (e) { alog('ingresso: non salvo le impostazioni', e.message); } }
-  function inView() { return { available: asioOk, cfg: inp.cfg, state: inp.state, rec: inp.rec, prog: progGet(), dir: path.join(cfg.dataDir, 'registrazioni') }; }
+  function inView() { return { available: asioOk, cfg: inp.cfg, state: inp.state, rec: inp.rec, prog: progGet(), progNext: nextGet(), dir: path.join(cfg.dataDir, 'registrazioni') }; }
   function inBroadcast() { if (regia && !regia.isDestroyed()) regia.webContents.send('in:state', inView()); }
   async function inApply() {
     const c = inp.cfg;
@@ -405,22 +405,47 @@ function start(cfg) {
     return inRec(!!on);
   });
 
-  /* ---------- registrazione programmata, una volta sola: dati/registrazione-programmata.json ----------
-     { "data": "2026-12-20", "dalle": "09:45", "alle": "12:45" }; finita la finestra diventa "fatta" (o "saltata") e non riparte più */
-  const PROG_FILE = path.join(cfg.dataDir, 'registrazione-programmata.json');
+  /* ---------- registrazioni programmate, solo per le date scelte: dati/registrazione-programmata.json ----------
+     { "data": "2026-12-20", "dalle": "09:45", "alle": "12:45" }; finita la finestra diventa "fatta" (o "saltata") e non riparte più.
+     Le date dopo aspettano in dati/registrazioni-prossime.json (un elenco): chiusa una, si passa alla successiva; finito l'elenco non si registra più. */
+  const PROG_FILE = path.join(cfg.dataDir, 'registrazione-programmata.json'), NEXT_FILE = path.join(cfg.dataDir, 'registrazioni-prossime.json'), NEXT_MAX = 12;
   let autoSkip = '', autoBusy = false;
   const p2 = n => String(n).padStart(2, '0');
   const autoKey = () => { const d = new Date(); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); };
   const HM = /^([01]\d|2[0-3]):[0-5]\d$/, mm = x => +x.slice(0, 2) * 60 + +x.slice(3);
+  const progOk = p => !!p && /^\d{4}-\d{2}-\d{2}$/.test(p.data) && HM.test(p.dalle) && HM.test(p.alle) && mm(p.alle) > mm(p.dalle);
   function progGet() {
     try {
       const p = JSON.parse(fs.readFileSync(PROG_FILE, 'utf8'));
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(p.data) || !HM.test(p.dalle) || !HM.test(p.alle) || mm(p.alle) <= mm(p.dalle)) return null;
-      return { data: p.data, dalle: p.dalle, alle: p.alle, stato: p.stato || 'in attesa', iniziata: p.iniziata || null };
+      if (!progOk(p)) return null;
+      return { data: p.data, dalle: p.dalle, alle: p.alle, stato: p.stato || 'in attesa', iniziata: p.iniziata || null, prima: p.prima };
     } catch (e) { return null; }
   }
   function progPut(p) { try { if (p) fs.writeFileSync(PROG_FILE, JSON.stringify(p, null, 2)); else fs.unlinkSync(PROG_FILE); } catch (e) {} }
   const progActive = p => !!p && (p.stato === 'in attesa' || p.stato === 'in corso');
+  function nextGet() { try { const l = JSON.parse(fs.readFileSync(NEXT_FILE, 'utf8')); return (Array.isArray(l) ? l : []).filter(progOk).map(p => ({ data: p.data, dalle: p.dalle, alle: p.alle })).sort((a, b) => (a.data < b.data ? -1 : 1)).slice(0, NEXT_MAX); } catch (e) { return []; } }
+  function nextPut(l) { try { if (l.length) fs.writeFileSync(NEXT_FILE, JSON.stringify(l, null, 2)); else fs.unlinkSync(NEXT_FILE); } catch (e) {} }
+  const progPast = p => { const d = new Date(), k = autoKey(); return p.data < k || (p.data === k && d.getHours() * 60 + d.getMinutes() >= mm(p.alle)); };
+  /* chiusa una registrazione (fatta, saltata, annullata, fermata) si passa alla data dopo */
+  function progNext() {
+    const cur = progGet(); if (progActive(cur)) return;
+    const l = nextGet(); if (!l.length) return;
+    while (l.length) {
+      const p = l.shift();
+      if (progPast(p)) { if (!cur || cur.data !== p.data) alog('registrazione programmata: saltata', p.data); continue; }
+      if (cur && cur.data === p.data) continue;                    // quel giorno è già stata fatta, fermata o annullata
+      progPut({ data: p.data, dalle: p.dalle, alle: p.alle, stato: 'in attesa', prima: cur ? { data: cur.data, stato: cur.stato } : undefined }); alog('registrazione programmata: la prossima è', p.data, p.dalle, '-', p.alle); break;
+    }
+    nextPut(l); inBroadcast();
+  }
+  /* aggiunge una data (se c'è già, cambia l'orario): la più vicina è quella in programma, le altre aspettano */
+  function progAdd(p) {
+    const q = { data: p.data, dalle: p.dalle, alle: p.alle }, cur = progGet(), act = progActive(cur), rest = nextGet().filter(x => x.data !== q.data);
+    if (act && cur.data !== q.data && cur.stato === 'in corso') { nextPut(rest.concat(q)); return; }
+    const all = rest.concat(act && cur.data !== q.data ? [{ data: cur.data, dalle: cur.dalle, alle: cur.alle }] : [], [q]).sort((a, b) => (a.data < b.data ? -1 : 1)), f = all.shift();
+    if (f.data === q.data || !act) autoSkip = '';
+    progPut(Object.assign(f, { stato: 'in attesa' })); nextPut(all);
+  }
   function autoWin() {
     const p = progGet(); if (!progActive(p) || p.data !== autoKey()) return false;
     const d = new Date(), m = d.getHours() * 60 + d.getMinutes();
@@ -447,7 +472,7 @@ function start(cfg) {
       } else if (inp.rec.on && inp.rec.auto) {
         await inRec(false); alog('registrazione automatica: finita');
       }
-      progExpire();
+      progExpire(); progNext();
     } catch (e) { alog('registrazione automatica: errore', String(e && e.message || e)); }
     finally { autoBusy = false; }
   }
@@ -470,7 +495,7 @@ function start(cfg) {
       ingresso: { attivo: !!inp.state.open, scheda: inp.cfg.name, tipo: inp.cfg.api === 'wasapi' ? 'Windows (WDM)' : 'ASIO', canali: n, frequenza: inp.state.rate, errore: inp.state.err || '' },
       registrazione: { inCorso: !!r.on, automatica: !!r.auto, cartella: r.dir || r.last || '', secondi: Math.round(r.seconds || 0), mb: Math.round((r.bytes || 0) / 1048576),
         liberiGb: r.free ? Math.round(r.free / 1073741824 * 10) / 10 : null, errore: r.err || '' },
-      programmata: pg ? { data: pg.data, dalle: pg.dalle, alle: pg.alle, stato: pg.stato, oraNellaFinestra: autoWin(), fermataAMano: autoSkip === autoKey() } : null,
+      programmata: pg ? { data: pg.data, dalle: pg.dalle, alle: pg.alle, stato: pg.stato, oraNellaFinestra: autoWin(), fermataAMano: autoSkip === autoKey(), prossime: nextGet().map(x => x.data) } : null,
       canali: Array.from({ length: n }, (_, i) => ({ canale: inp.cfg.first + i + 1, nome: inp.cfg.ch[i].label, ruolo: inp.cfg.ch[i].role, registra: inp.cfg.ch[i].rec,
         piccoUltimoMinutoDb: dbOf(mx[i]), piccoDallInizioDb: r.on ? dbOf(lev.recMax[i]) : null })),
       suggeritore: { acceso: sv.on, stato: sv.status, canto: sv.song ? sv.song.title : null }
@@ -497,9 +522,13 @@ function start(cfg) {
   ipcMain.handle('sf:song', (e, s) => { if (isOurs(e.sender) && asioOk) segui.song(s); return true; });
   ipcMain.handle('in:prog', (e, p) => {
     if (!isOurs(e.sender) || !asioOk) return inView();
-    if (!p) { const q = progGet(); if (q && progActive(q)) { q.stato = 'annullata'; progPut(q); alog('registrazione programmata: annullata'); } }
+    if (!p || p.togli) {            // annulla quella in programma, oppure una delle prossime
+      const q = progGet();
+      if (q && progActive(q) && (!p || p.togli === q.data)) { q.stato = 'annullata'; progPut(q); alog('registrazione programmata: annullata', q.data); }
+      else if (p) { nextPut(nextGet().filter(x => x.data !== p.togli)); alog('registrazione programmata: annullata', String(p.togli).slice(0, 10)); }
+    }
     else if (/^\d{4}-\d{2}-\d{2}$/.test(p.data) && HM.test(p.dalle) && HM.test(p.alle) && mm(p.alle) > mm(p.dalle)) {
-      progPut({ data: p.data, dalle: p.dalle, alle: p.alle, stato: 'in attesa' }); autoSkip = ''; alog('registrazione programmata:', p.data, p.dalle, '-', p.alle);
+      progAdd(p); alog('registrazione programmata:', p.data, p.dalle, '-', p.alle);
     }
     inBroadcast(); setTimeout(autoTick, 200); return inView();
   });
