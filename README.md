@@ -53,6 +53,8 @@ Serve che la cartella di Proietta sia scrivibile (non dentro «Programmi») e ch
 | `programma/main.js` | Finestre (regia e proiettore), permessi, motore audio ASIO |
 | `programma/server.js` | Server locale (porta 4680) con archivio, file, Planning Center, collegamento in tempo reale |
 | `programma/pco.js` | Planning Center Services: scalette, canti, testo senza accordi |
+| `programma/strofa.js`, `strofa-host.js`, `strofa-segui.js`, `strofe.js` | Strofa in risalto: processo separato (onnxruntime) che riconosce la strofa cantata del canto in onda |
+| `build/modello_strofa.py` | Prepara il modello della strofa in risalto (da Whisper base, licenza MIT) |
 | `programma/asio-host.js`, `asio-worker.js` | Processo audio separato che manda il suono alla scheda ASIO (RtAudio tramite audify) |
 | `programma/ndi.js`, `ndi-worker.js` | Uscita NDI: collegamento alla libreria NDI installata (tramite koffi) e invio dei fotogrammi |
 | `docs/integrazione-regia.md` | Come il programma di regia riceve NDI e lo stato della proiezione |

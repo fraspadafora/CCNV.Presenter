@@ -18,34 +18,30 @@ const FB = (() => {
   return out;
 })();
 const HANN = Float64Array.from({ length: NF }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / NF));
-/* trasformata su 400 punti = 16 × 25: fattori 5·5·2·2·2·2 */
-function fft(re, im, n) {
-  if (n === 1) return [re, im];
-  const p = n % 5 === 0 ? 5 : 2, m = n / p, R = [], I = [];
-  for (let s = 0; s < p; s++) {
-    const a = new Float64Array(m), b = new Float64Array(m);
-    for (let i = 0; i < m; i++) { a[i] = re[i * p + s]; b[i] = im[i * p + s]; }
-    const q = fft(a, b, m); R.push(q[0]); I.push(q[1]);
-  }
-  const oR = new Float64Array(n), oI = new Float64Array(n), T = tw(n);
-  for (let k = 0; k < n; k++) {
+/* trasformata su 400 punti in due passi da 20 (400 = 20 × 20), con le tabelle già pronte: ne servono 500 a ogni ascolto */
+const Q = 20, C400 = Float64Array.from({ length: NF }, (_, i) => Math.cos(2 * Math.PI * i / NF)), S400 = Float64Array.from({ length: NF }, (_, i) => -Math.sin(2 * Math.PI * i / NF));
+const tR = new Float64Array(NF), tI = new Float64Array(NF);
+function fft(re, im, oR, oI) {
+  for (let a = 0; a < Q; a++) for (let k = 0; k < Q; k++) {          // colonne: re[a + 20 b] → k
     let x = 0, y = 0;
-    for (let s = 0; s < p; s++) { const j = (k * s) % n, c = T[0][j], d = T[1][j], a = R[s][k % m], b = I[s][k % m]; x += a * c - b * d; y += a * d + b * c; }
-    oR[k] = x; oI[k] = y;
+    for (let b = 0, j = 0; b < Q; b++) { const c = C400[j * Q], d = S400[j * Q], u = re[a + Q * b], v = im[a + Q * b]; x += u * c - v * d; y += u * d + v * c; j += k; if (j >= Q) j -= Q; }
+    const w = a * k, c = C400[w], d = S400[w]; tR[a * Q + k] = x * c - y * d; tI[a * Q + k] = x * d + y * c;
   }
-  return [oR, oI];
+  for (let k = 0; k < Q; k++) for (let m = 0; m < Q; m++) {
+    let x = 0, y = 0;
+    for (let a = 0, j = 0; a < Q; a++) { const c = C400[j * Q], d = S400[j * Q], u = tR[a * Q + k], v = tI[a * Q + k]; x += u * c - v * d; y += u * d + v * c; j += m; if (j >= Q) j -= Q; }
+    oR[k + Q * m] = x; oI[k + Q * m] = y;
+  }
 }
-const TW = {};
-function tw(n) { if (!TW[n]) { const c = new Float64Array(n), s = new Float64Array(n); for (let i = 0; i < n; i++) { c[i] = Math.cos(2 * Math.PI * i / n); s[i] = -Math.sin(2 * Math.PI * i / n); } TW[n] = [c, s]; } return TW[n]; }
 /* x: campioni a 16 kHz (da -1 a 1); dopo l'audio si aggiunge silenzio fino a «tot» secondi */
 function mel(x, tot) {
   const N = Math.max(x.length, Math.round(tot * 16000)), T = Math.floor(N / HOP), out = new Float32Array(MEL * T), at = i => { if (i < 0) i = -i; if (i >= N) i = 2 * N - 2 - i; return i < x.length ? x[i] : 0; };
-  let top = -1e9; const zi = new Float64Array(NF), zero = new Float64Array(NF);
+  let top = -1e9; const re = new Float64Array(NF), im = new Float64Array(NF), R = new Float64Array(NF), I = new Float64Array(NF), pw = [new Float64Array(BINS), new Float64Array(BINS)];
   for (let t = 0; t < T; t += 2) {
     // due finestre reali in una sola trasformata
-    const re = new Float64Array(NF), im = t + 1 < T ? zi : zero, a = t * HOP - NF / 2;
-    for (let i = 0; i < NF; i++) { re[i] = at(a + i) * HANN[i]; if (t + 1 < T) zi[i] = at(a + HOP + i) * HANN[i]; }
-    const [R, I] = fft(re, im, NF), pw = [new Float64Array(BINS), new Float64Array(BINS)];
+    const a = t * HOP - NF / 2;
+    for (let i = 0; i < NF; i++) { re[i] = at(a + i) * HANN[i]; im[i] = t + 1 < T ? at(a + HOP + i) * HANN[i] : 0; }
+    fft(re, im, R, I);
     for (let k = 0; k < BINS; k++) {
       const j = (NF - k) % NF, ar = (R[k] + R[j]) / 2, ai = (I[k] - I[j]) / 2, br = (I[k] + I[j]) / 2, bi = (R[j] - R[k]) / 2;
       pw[0][k] = ar * ar + ai * ai; pw[1][k] = br * br + bi * bi;

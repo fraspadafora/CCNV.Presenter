@@ -1,3 +1,17 @@
+**Strofa in risalto (nuovo)**
+- Con il testo intero di un canto in onda, Proietta ascolta le voci da Dante, riconosce la strofa che si sta cantando e la mette in risalto su tutti gli schermi: le altre si abbassano appena, con una dissolvenza lenta. Il testo non si sposta mai.
+- Se non è sicuro, o se si parla, si vede tutto il canto come sempre.
+- Si accende e si spegne con il pulsante «Strofa in risalto» sotto il monitor, che compare quando è in onda il testo intero di un canto e dice quale strofa ha riconosciuto. È accesa di serie. In Strumenti → Suggeritore Canti si regola quanto si abbassano le altre strofe.
+- Funziona su Windows, con l'ingresso da Dante e almeno un canale «voce». Dopo l'aggiornamento scarica una volta sola il modello di riconoscimento (circa 110 MB); poi lavora senza internet.
+- Provata sulla registrazione del 20 dicembre: accesa per circa 6 decimi del canto, strofa giusta circa 93 volte su 100. Gli errori sono quasi tutti pochi secondi di ritardo al cambio di strofa.
+
+**Suggeritore Canti**
+- Quando la strofa in onda è riconosciuta, il suggeritore ascolta ogni 20 secondi invece di 5: il computer lavora meno.
+
+**Registro**
+- La riga «carico» dice anche quanto lavora la strofa in risalto e per quanta parte del canto è stata accesa.
+
+**Dalla 0.15.0**
 **Meno lavoro per il computer**
 - Avvio e apertura del proiettore molto più leggeri: la durata di video e brani si legge una volta sola e resta salvata. Prima ogni finestra riapriva tutti i video della libreria a ogni avvio. Al primo avvio di questa versione le durate si leggono in sottofondo, due file per volta.
 - Lo sfondo video si ferma quando è coperto da un video, da un'immagine o dal nero, e riparte quando torna in vista.
