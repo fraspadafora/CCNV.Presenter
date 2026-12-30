@@ -1,3 +1,9 @@
+**Correzione: audio dei video di YouTube**
+- L'audio dei video di YouTube ora esce dall'uscita scelta nella scheda Audio, per esempio Dante in modalità Windows. Prima andava sempre all'uscita predefinita del computer.
+- Se il video non riesce a usare quell'uscita, si sente da quella predefinita e la regia avvisa.
+- Con un'uscita ASIO non cambia niente: YouTube suona ancora dall'uscita predefinita di Windows.
+
+**Dalla 0.16.1**
 **Registrazioni per le prove**
 - Si possono programmare più registrazioni, ognuna in una data scelta: in Strumenti → Suggeritore Canti si aggiungono e si annullano una per una. Finita una, si passa alla data dopo; finito l'elenco non si registra più.
 - Se fermi una registrazione a mano, quel giorno non riparte e le date dopo restano programmate.

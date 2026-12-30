@@ -517,6 +517,32 @@ function start(cfg) {
     fetch: u => net.fetch(u),
     fork: (f, env) => { const p = utilityProcess.fork(f, [], { serviceName: 'Proietta strofa', stdio: 'pipe', env: Object.assign({}, process.env, env) }); [p.stdout, p.stderr].forEach(q => { if (q) q.on('data', d => alog('strofa:', String(d).trim().slice(0, 400))); }); return p; } });
   const earOn = async () => { if (inp.cfg.name && !inp.cfg.on) { inp.cfg.on = true; inSave(); try { await inApply(); } catch (e) {} } };
+  /* ---------- audio di YouTube: il video sta in una pagina di YouTube, che da sola suona sull'uscita predefinita di Windows.
+     Qui le si fa scegliere la stessa uscita di Proietta, cercandola per nome (gli identificativi cambiano da un sito all'altro). */
+  const YT_ORIGIN = /^https:\/\/www\.youtube(-nocookie)?\.com(\/|$)/;
+  const ytCode = label => '(' + (async want => {
+    const S = window.__proiettaSink = window.__proiettaSink || {}, norm = s => String(s || '').replace(/\s+/g, ' ').trim(); S.want = want;
+    const put = async () => {
+      const v = document.querySelector('video'); if (!v) return 'attesa';
+      let id = ''; if (S.want) { const d = (await navigator.mediaDevices.enumerateDevices()).find(x => x.kind === 'audiooutput' && x.deviceId !== 'default' && x.deviceId !== 'communications' && norm(x.label) === norm(S.want)); if (!d) return 'non trovata'; id = d.deviceId; }
+      if (v.sinkId !== id) await v.setSinkId(id); return 'ok';
+    };
+    if (!S.timer) S.timer = setInterval(() => { put().catch(() => {}); }, 2000);      // se la pagina cambia video (pubblicità, video dopo), l'uscita resta quella
+    try { return await put(); } catch (e) { return 'errore ' + e.name; }
+  }).toString() + ')(' + JSON.stringify(label) + ')';
+  ipcMain.handle('yt:sink', async (e, label) => {
+    if (!isOurs(e.sender)) return false;
+    label = String(label || '').slice(0, 300); let r = 'attesa';
+    for (let i = 0; i < 40 && (r === 'attesa' || i < 1); i++) {
+      if (i) await new Promise(q => setTimeout(q, 200));
+      if (e.sender.isDestroyed()) return false;
+      try {
+        const fs2 = e.sender.mainFrame.framesInSubtree.filter(f => YT_ORIGIN.test(f.url)), l = await Promise.all(fs2.map(f => f.executeJavaScript(ytCode(label), true).catch(() => 'attesa')));
+        if (l.length) r = l[l.length - 1];
+      } catch (x) {}
+    }
+    alog('youtube: audio su', label || 'uscita predefinita', '-', r); return r === 'ok';
+  });
   ipcMain.handle('sf:state', e => (isOurs(e.sender) ? segui.view() : null));
   ipcMain.handle('sf:set', async (e, on) => { if (!isOurs(e.sender) || !asioOk) return segui.view(); if (on) await earOn(); return segui.setOn(!!on); });
   ipcMain.handle('sf:song', (e, s) => { if (isOurs(e.sender) && asioOk) segui.song(s); return true; });
@@ -607,7 +633,8 @@ function start(cfg) {
     const allow = ['media', 'speaker-selection', 'fullscreen', 'clipboard-sanitized-write', 'clipboard-read'];
     const mine = u => typeof u === 'string' && u.indexOf(base) === 0;
     session.defaultSession.setPermissionRequestHandler((wc, perm, cb, det) => cb(isOurs(wc) && allow.indexOf(perm) >= 0 && mine((det && det.requestingUrl) || wc.getURL())));
-    session.defaultSession.setPermissionCheckHandler((wc, perm, origin) => allow.indexOf(perm) >= 0 && mine(origin));
+    // la pagina di YouTube può solo vedere l'elenco delle uscite audio e sceglierne una (yt:sink); microfono e camera restano vietati dalla riga sopra
+    session.defaultSession.setPermissionCheckHandler((wc, perm, origin, det) => (allow.indexOf(perm) >= 0 && mine(origin)) || (YT_ORIGIN.test(origin || '') && (perm === 'speaker-selection' || (perm === 'media' && !!det && det.mediaType === 'audio'))));
     try { powerSaveBlocker.start('prevent-display-sleep'); } catch (e) {}
 
     const mac = process.platform === 'darwin';

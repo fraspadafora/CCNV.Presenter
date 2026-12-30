@@ -1225,6 +1225,17 @@ window.addEventListener('message',e=>{
   if(first&&f.wantVol!=null){ f.sentVol=f.wantVol; ytSend(f,'setVolume',[f.wantVol]); }
   if(first&&V) V.update();
 });
+/* l'audio di YouTube segue l'uscita scelta in Proietta. Finché la pagina non l'ha presa il video resta muto, così non parte dalle casse del computer;
+   se non ci riesce si sente comunque, dall'uscita predefinita */
+const ytRoute=!IS_NDI&&window.proietta&&window.proietta.ytSink?window.proietta.ytSink:null;
+async function ytSetSink(f,sk){
+  f.sink=sk; let label='';
+  if(sk){ try{ const d=(await navigator.mediaDevices.enumerateDevices()).find(x=>x.kind==='audiooutput'&&x.deviceId===sk); label=d?d.label:''; }catch(e){} if(!label) label=S.ui.sinkLabel||''; }
+  let ok=false; try{ ok=await ytRoute(label); }catch(e){}
+  if(f.sink!==sk) return;
+  f.hold=false; if(!ok&&sk&&UI.toast) UI.toast('L’audio di YouTube non riesce a usare l’uscita scelta: va a quella predefinita del computer.');
+  if(V) V.update();
+}
 function ytSend(f,func,args){ try{ f.el.contentWindow.postMessage(JSON.stringify({event:'command',func:func,args:args||[]}),'*'); }catch(e){} }
 function paintMedia(el,v,o,out){
   const lite=!!(o.lite&&v&&v.kind==='video');
@@ -1245,10 +1256,11 @@ function paintMedia(el,v,o,out){
       n.addEventListener('ended',()=>{ if(o.live) mediaEnded(v.run); });
       el._vEl=n;
     }else if(v&&v.kind==='youtube'){
-      n=h('iframe',{src:'https://www.youtube-nocookie.com/embed/'+encodeURIComponent(v.yt)+'?autoplay=1&controls=0&rel=0&playsinline=1&enablejsapi=1&iv_load_policy=3&mute='+(o.sound&&!IS_NDI?0:1)+'&start='+Math.max(0,Math.floor(mediaPos(v)))+'&origin='+encodeURIComponent(location.origin),
-        allow:'autoplay; encrypted-media; fullscreen',referrerpolicy:'strict-origin-when-cross-origin',title:v.name});
-      const f={el:n,ready:false,t:0,at:0,dur:NaN,state:-1,onEnded:()=>{ if(o.live) mediaEnded(v.run); }};
-      el._yt=f; el._snd=!!o.sound; YT.push(f);
+      const ytHold=!!(ytRoute&&o.sound&&out.sink&&!isAsioSink(out.sink));
+      n=h('iframe',{src:'https://www.youtube-nocookie.com/embed/'+encodeURIComponent(v.yt)+'?autoplay=1&controls=0&rel=0&playsinline=1&enablejsapi=1&iv_load_policy=3&mute='+(o.sound&&!IS_NDI&&!ytHold?0:1)+'&start='+Math.max(0,Math.floor(mediaPos(v)))+'&origin='+encodeURIComponent(location.origin),
+        allow:'autoplay; encrypted-media; fullscreen'+(ytRoute?'; speaker-selection; microphone':''),referrerpolicy:'strict-origin-when-cross-origin',title:v.name});
+      const f={el:n,ready:false,hold:ytHold,sink:'',t:0,at:0,dur:NaN,state:-1,onEnded:()=>{ if(o.live) mediaEnded(v.run); }};
+      el._yt=f; el._snd=!!o.sound&&!ytHold; YT.push(f);
       let tries=0;
       const ask=()=>{ if(f.ready||tries++>20||!n.isConnected) return; try{ n.contentWindow.postMessage(JSON.stringify({event:'listening',id:1,channel:'widget'}),'*'); }catch(e){} setTimeout(ask,500); };
       n.addEventListener('load',()=>setTimeout(ask,300));
@@ -1275,7 +1287,9 @@ function paintMedia(el,v,o,out){
     const f=el._yt; if(!f) return;
     f.wantVol=Math.round(outVol(out,v)*100);
     if(f.ready&&f.sentVol!==f.wantVol){ f.sentVol=f.wantVol; ytSend(f,'setVolume',[f.wantVol]); }
-    if(f.ready&&el._snd!==snd){ el._snd=snd; ytSend(f,snd?'unMute':'mute'); }
+    const sk=isAsioSink(out.sink)?'':(out.sink||'');
+    if(ytRoute&&snd&&f.sink!==sk&&el.isConnected) ytSetSink(f,sk);
+    if(f.ready&&!f.hold&&el._snd!==snd){ el._snd=snd; ytSend(f,snd?'unMute':'mute'); }
     if(fresh&&v.rev>1){ ytSend(f,'seekTo',[want,true]); ytSend(f,v.playing?'playVideo':'pauseVideo'); }
   }
 }
@@ -2923,7 +2937,7 @@ function mountRegia(root){
       video:'Il video va in onda a tutto schermo con il suo audio, prende il posto del testo e ferma l’audio in riproduzione. Alla fine torna lo sfondo.',
       audio:'L’audio parte senza cambiare il testo o lo sfondo proiettati. Se c’è un video in onda, lo ferma.',
       image:'L’immagine va in onda a tutto schermo e prende il posto del testo, finché la togli o vai avanti.',
-      youtube:'Serve internet. Il video va in onda a tutto schermo e l’audio esce dall’uscita predefinita del computer. Alcuni video non si possono mostrare fuori da YouTube: provalo prima del culto.'}[t];
+      youtube:'Serve internet. Il video va in onda a tutto schermo e l’audio esce dall’uscita scelta nella scheda Audio (se è una ASIO, da quella predefinita di Windows). Alcuni video non si possono mostrare fuori da YouTube: provalo prima del culto.'}[t];
     const side=h('div',{class:'media-side'});
     [h('div',{class:'bar'},c.go,timed?c.pause:null,c.stop),timed?h('div',{class:'seekbar'},c.seek,c.time):null,volBar].forEach(n=>{ if(n) side.append(n); });
     // spiegazione e dati della libreria: chiusi di serie, per lasciare in vista i comandi
