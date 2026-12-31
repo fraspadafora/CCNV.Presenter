@@ -1,3 +1,7 @@
+**Tasto destro nei campi di testo**
+- Con il tasto destro del mouse si può tagliare, copiare, incollare e selezionare tutto in ogni campo di testo della regia, per esempio nell'indirizzo di un video di YouTube. Sul testo selezionato fuori dai campi compare «Copia».
+
+**Dalla 0.16.3**
 **Correzione: «Ricomincia» con i video di YouTube**
 - Facendo ricominciare un video di YouTube già in onda, l'audio tornava all'uscita predefinita del computer. Ora resta sull'uscita scelta nella scheda Audio, per esempio Dante.
 

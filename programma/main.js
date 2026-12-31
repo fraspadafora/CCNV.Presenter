@@ -657,6 +657,16 @@ function start(cfg) {
     });
     regia.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url) && url.indexOf(base) !== 0) shell.openExternal(url); return { action: 'deny' }; });
     regia.webContents.on('will-navigate', (e, url) => { if (url.indexOf(base) !== 0) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); } });
+    // tasto destro: taglia, copia, incolla nei campi di testo; sul testo selezionato altrove solo «Copia»
+    regia.webContents.on('context-menu', (e, q) => {
+      const w = regia && regia.webContents, f = q.editFlags || {}, sel = !!(q.selectionText || '').trim(); if (!w || (!q.isEditable && !sel)) return;
+      const copia = { label: 'Copia', enabled: !!f.canCopy, click: () => w.copy() };
+      Menu.buildFromTemplate(!q.isEditable ? [copia] : [
+        { label: 'Annulla modifica', enabled: !!f.canUndo, click: () => w.undo() }, { type: 'separator' },
+        { label: 'Taglia', enabled: !!f.canCut, click: () => w.cut() }, copia,
+        { label: 'Incolla', enabled: !!f.canPaste, click: () => w.pasteAndMatchStyle() }, { type: 'separator' },
+        { label: 'Seleziona tutto', enabled: !!f.canSelectAll, click: () => w.selectAll() }]).popup({ window: regia });
+    });
     regia.once('ready-to-show', () => regia.show());
     regia.on('closed', () => { regia = null; closeOutput(); app.quit(); });
     regia.on('move', notify);
