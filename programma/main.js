@@ -1,6 +1,6 @@
 'use strict';
 /* Finestre di Proietta: regia e proiezione. Il resto vive in server.js e nella cartella web. */
-const { app, BrowserWindow, screen, ipcMain, session, powerSaveBlocker, Menu, shell, dialog, net, utilityProcess } = require('electron');
+const { app, BrowserWindow, screen, ipcMain, session, powerSaveBlocker, Menu, shell, dialog, net, utilityProcess, webFrameMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Worker } = require('worker_threads');
@@ -530,14 +530,21 @@ function start(cfg) {
     if (!S.timer) S.timer = setInterval(() => { put().catch(() => {}); }, 2000);      // se la pagina cambia video (pubblicità, video dopo), l'uscita resta quella
     try { return await put(); } catch (e) { return 'errore ' + e.name; }
   }).toString() + ')(' + JSON.stringify(label) + ')';
-  ipcMain.handle('yt:sink', async (e, label) => {
+  /* name: il nome della pagina giusta. Con «Ricomincia» per un attimo ce ne sono due, la vecchia che sfuma e la nuova: va aspettata la nuova.
+     In più, ogni pagina di YouTube appena caricata riceve da sola l'ultima uscita scelta */
+  const ytLast = new WeakMap();
+  ipcMain.handle('yt:sink', async (e, label, name) => {
     if (!isOurs(e.sender)) return false;
-    label = String(label || '').slice(0, 300); let r = 'attesa';
+    label = String(label || '').slice(0, 300); name = String(name || ''); let r = 'attesa';
+    if (!ytLast.has(e.sender)) e.sender.on('did-frame-finish-load', (ev, main, pid, rid) => {
+      try { const f = main ? null : webFrameMain.fromId(pid, rid); if (f && YT_ORIGIN.test(f.url)) f.executeJavaScript(ytCode(ytLast.get(e.sender)), true).catch(() => {}); } catch (x) {}
+    });
+    ytLast.set(e.sender, label);
     for (let i = 0; i < 40 && (r === 'attesa' || i < 1); i++) {
       if (i) await new Promise(q => setTimeout(q, 200));
       if (e.sender.isDestroyed()) return false;
       try {
-        const fs2 = e.sender.mainFrame.framesInSubtree.filter(f => YT_ORIGIN.test(f.url)), l = await Promise.all(fs2.map(f => f.executeJavaScript(ytCode(label), true).catch(() => 'attesa')));
+        const fs2 = e.sender.mainFrame.framesInSubtree.filter(f => YT_ORIGIN.test(f.url) && (!name || f.name === name || f.url.endsWith('#' + name))), l = await Promise.all(fs2.map(f => f.executeJavaScript(ytCode(label), true).catch(() => 'attesa')));
         if (l.length) r = l[l.length - 1];
       } catch (x) {}
     }

@@ -1,3 +1,7 @@
+**Correzione: «Ricomincia» con i video di YouTube**
+- Facendo ricominciare un video di YouTube già in onda, l'audio tornava all'uscita predefinita del computer. Ora resta sull'uscita scelta nella scheda Audio, per esempio Dante.
+
+**Dalla 0.16.2**
 **Correzione: audio dei video di YouTube**
 - L'audio dei video di YouTube ora esce dall'uscita scelta nella scheda Audio, per esempio Dante in modalità Windows. Prima andava sempre all'uscita predefinita del computer.
 - Se il video non riesce a usare quell'uscita, si sente da quella predefinita e la regia avvisa.

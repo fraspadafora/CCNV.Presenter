@@ -1231,7 +1231,7 @@ const ytRoute=!IS_NDI&&window.proietta&&window.proietta.ytSink?window.proietta.y
 async function ytSetSink(f,sk){
   f.sink=sk; let label='';
   if(sk){ try{ const d=(await navigator.mediaDevices.enumerateDevices()).find(x=>x.kind==='audiooutput'&&x.deviceId===sk); label=d?d.label:''; }catch(e){} if(!label) label=S.ui.sinkLabel||''; }
-  let ok=false; try{ ok=await ytRoute(label); }catch(e){}
+  let ok=false; try{ ok=await ytRoute(label,f.name); }catch(e){}
   if(f.sink!==sk) return;
   f.hold=false; if(!ok&&sk&&UI.toast) UI.toast('L’audio di YouTube non riesce a usare l’uscita scelta: va a quella predefinita del computer.');
   if(V) V.update();
@@ -1257,9 +1257,9 @@ function paintMedia(el,v,o,out){
       el._vEl=n;
     }else if(v&&v.kind==='youtube'){
       const ytHold=!!(ytRoute&&o.sound&&out.sink&&!isAsioSink(out.sink));
-      n=h('iframe',{src:'https://www.youtube-nocookie.com/embed/'+encodeURIComponent(v.yt)+'?autoplay=1&controls=0&rel=0&playsinline=1&enablejsapi=1&iv_load_policy=3&mute='+(o.sound&&!IS_NDI&&!ytHold?0:1)+'&start='+Math.max(0,Math.floor(mediaPos(v)))+'&origin='+encodeURIComponent(location.origin),
+      n=h('iframe',{src:'https://www.youtube-nocookie.com/embed/'+encodeURIComponent(v.yt)+'?autoplay=1&controls=0&rel=0&playsinline=1&enablejsapi=1&iv_load_policy=3&mute='+(o.sound&&!IS_NDI&&!ytHold?0:1)+'&start='+Math.max(0,Math.floor(mediaPos(v)))+'&origin='+encodeURIComponent(location.origin)+'#yt-'+v.run,name:'yt-'+v.run,
         allow:'autoplay; encrypted-media; fullscreen'+(ytRoute?'; speaker-selection; microphone':''),referrerpolicy:'strict-origin-when-cross-origin',title:v.name});
-      const f={el:n,ready:false,hold:ytHold,sink:'',t:0,at:0,dur:NaN,state:-1,onEnded:()=>{ if(o.live) mediaEnded(v.run); }};
+      const f={el:n,name:'yt-'+v.run,ready:false,hold:ytHold,sink:'',t:0,at:0,dur:NaN,state:-1,onEnded:()=>{ if(o.live) mediaEnded(v.run); }};
       el._yt=f; el._snd=!!o.sound&&!ytHold; YT.push(f);
       let tries=0;
       const ask=()=>{ if(f.ready||tries++>20||!n.isConnected) return; try{ n.contentWindow.postMessage(JSON.stringify({event:'listening',id:1,channel:'widget'}),'*'); }catch(e){} setTimeout(ask,500); };

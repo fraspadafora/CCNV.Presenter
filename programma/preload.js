@@ -32,7 +32,7 @@ contextBridge.exposeInMainWorld('proietta', {
   onIn: cb => { ipcRenderer.on('in:state', (e, s) => { try { cb(s); } catch (_) {} }); },
   onInLev: cb => { ipcRenderer.on('in:lev', (e, s) => { try { cb(s); } catch (_) {} }); },
   inProg: p => ipcRenderer.invoke('in:prog', p || null),
-  ytSink: label => ipcRenderer.invoke('yt:sink', String(label || '')),
+  ytSink: (label, name) => ipcRenderer.invoke('yt:sink', String(label || ''), String(name || '')),
   sfState: () => ipcRenderer.invoke('sf:state'),
   sfSet: on => ipcRenderer.invoke('sf:set', !!on),
   sfSong: s => ipcRenderer.invoke('sf:song', s),

@@ -27,6 +27,10 @@ module.exports = function (t) {
       await scegli('Fake Audio Output 2'); await wait(800);
       t.openOutput(t.displays()[0].id); await wait(3500);
       R.sala = await stato(t.getOut().webContents); R.regiaMentreSala = await stato(wc);
+      // «Ricomincia» con il video ancora in onda: la pagina nuova parte mentre la vecchia sfuma, e deve prendere l'uscita anche lei
+      R.ricomincia = [];
+      for (let i = 0; i < 3; i++) { await onda(); const q = await stato(t.getOut().webContents); R.ricomincia.push([q.uscita, q.muto, q.eventi.length]); }
+      t.closeOutput(); await wait(800); await onda(); const q2 = await stato(wc); R.ricominciaRegia = [q2.uscita, q2.muto];
       // se la pagina non riesce a prendere l'uscita, il video si deve sentire lo stesso (dalla predefinita) e la regia avvisa
       t.closeOutput(); await wait(800); ipcMain.removeHandler('yt:sink'); ipcMain.handle('yt:sink', () => false);
       await js("[...document.querySelectorAll('.clear .btn')].find(b=>/Togli tutto/.test(b.textContent)).click()"); await wait(800); await onda();
