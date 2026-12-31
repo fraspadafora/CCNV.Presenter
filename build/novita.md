@@ -1,3 +1,11 @@
+**Playlist di audio e video (nuovo)**
+- Nella nuova scheda Playlist, accanto ad Audio, si preparano elenchi di brani, video e video di YouTube: si cercano in libreria o si aggiungono come file, e si riordinano.
+- «Aggiungi tutta alla scaletta» li mette in fondo alla scaletta nell'ordine scelto, sotto un'intestazione con il nome della playlist.
+
+**Categorie della libreria**
+- Per ogni categoria si sceglie dove compare nell'elenco: sotto «Canti e presentazioni» o sotto «Video, audio e immagini». Si può cambiare quando si vuole con la matita accanto al nome.
+
+**Dalla 0.16.4**
 **Tasto destro nei campi di testo**
 - Con il tasto destro del mouse si può tagliare, copiare, incollare e selezionare tutto in ogni campo di testo della regia, per esempio nell'indirizzo di un video di YouTube. Sul testo selezionato fuori dai campi compare «Copia».
 

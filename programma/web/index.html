@@ -232,6 +232,14 @@ button{cursor:pointer}
 .aubar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
 
 .dock{grid-area:dock;min-height:0;display:flex;flex-direction:column;background:var(--panel);border-top:1px solid var(--line)}
+.pls{display:grid;grid-template-columns:minmax(150px,190px) minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.pls-l,.pls-r{display:flex;flex-direction:column;gap:8px;min-width:0}
+.pls-items{display:flex;flex-direction:column;gap:2px}
+.pls-items .row{border-color:var(--line)}
+.pls-n{min-width:22px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+.pls .row .t{min-width:0;overflow-wrap:anywhere}
+@media (max-width:1150px){.pls{grid-template-columns:150px minmax(0,1fr)}.pls-lib{grid-column:2}}
+@media (max-width:760px){.pls-lib{grid-column:1}.pls{grid-template-columns:1fr}}
 .tabs{display:flex;gap:2px;padding:4px 10px 0;border-bottom:1px solid var(--line)}
 .tab{padding:8px 14px;border:0;background:none;color:var(--muted);font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
 .tab[aria-selected="true"]{color:var(--text);border-bottom-color:var(--cue)}
@@ -758,6 +766,20 @@ if(BOOT.local&&!S.ui.ytLib&&hashView()==='regia'){       // una volta sola: i vi
   S.ui.ytLib=1; store.set('yt',S.yts); store.set('ui',S.ui);
 }
 const saveCats=()=>store.set('cats',S.cats);
+/* gruppo dell'elenco in cui sta ogni categoria creata a mano: 'pres' (Canti e presentazioni, di serie) o 'media' (Video, audio e immagini) */
+S.catg=store.get('catg',{}); if(!S.catg||typeof S.catg!=='object'||Array.isArray(S.catg)) S.catg={};
+const CAT_GROUPS=[['pres','Canti e presentazioni'],['media','Video, audio e immagini']];
+const catGroup=c=>S.catg[c]==='media'?'media':'pres';
+const saveCatg=()=>store.set('catg',S.catg);
+/* playlist di audio e video: [{id,name,items:[{t:'audio'|'video'|'youtube',id}]}]; per YouTube id è quello del video */
+S.plists=store.get('plists',[]); if(!Array.isArray(S.plists)) S.plists=[];
+S.plists=S.plists.filter(x=>x&&x.id&&Array.isArray(x.items));
+const savePlists=()=>store.set('plists',S.plists);
+function plInfo(x){
+  if(x.t==='youtube'){ const y=S.yts.find(q=>q.ytId===x.id); return y?{name:y.name,dur:NaN,entry:{kind:'youtube',ytId:y.ytId,name:y.name}}:null; }
+  const m=x.t==='video'?S.videos[x.id]:S.audio.tracks.find(t=>t.id===x.id&&!t.fixed);
+  return m?{name:m.name,dur:m.dur,entry:{kind:x.t,id:m.id,name:m.name}}:null;
+}
 const saveMcat=()=>store.set('mcat',S.mcat);
 const saveYts=()=>{ S.yts.forEach(x=>{ if(!x.added) x.added=Date.now(); }); store.set('yt',S.yts); };
 /* volume: generale (S.ui.vol, S.ui.mute) e per singolo file (S.mvol, da 0 a 1, chiave = id del file o yt:<id>) */
@@ -1914,6 +1936,7 @@ function openCat(name,done){
     catDlg=h('dialog',{'aria-labelledby':'cat-h'},h('form',{class:'dlg',onsubmit:e=>{ e.preventDefault(); CatD.onSave(); }},
       CatD.h,
       h('div',{class:'fld'},h('label',{for:'cat-name',text:'Nome della categoria'}),CatD.name),
+      h('div',{class:'fld'},h('label',{for:'cat-grp',text:'Dove compare nell’elenco'}),CatD.grp=h('select',{id:'cat-grp'},...CAT_GROUPS.map(g=>h('option',{value:g[0],text:g[1]})))),
       h('p',{class:'note',text:'Per esempio Annunci, Predicazione, Eventi. Una categoria può contenere presentazioni di testo, immagini, video e audio.'}),
       CatD.err,
       h('div',{class:'dlg-f'},CatD.del,h('span',{class:'sp'}),
@@ -1922,6 +1945,7 @@ function openCat(name,done){
     document.body.append(catDlg);
   }
   CatD.h.textContent=name?'Categoria “'+name+'”':'Nuova categoria';
+  { const c=libCat(); CatD.grp.value=name?catGroup(name):(['Video','Audio','Immagini'].indexOf(c)>=0||(isCustomCat(c)&&catGroup(c)==='media'))?'media':'pres'; }
   CatD.name.value=name||''; CatD.err.textContent=''; CatD.del.hidden=!name;
   CatD.onSave=()=>{
     const v=CatD.name.value.trim().replace(/\s+/g,' '), er=catNameError(v,name);
@@ -1931,13 +1955,14 @@ function openCat(name,done){
       S.cats[S.cats.indexOf(name)]=v; S.cats.sort((a,b)=>a.localeCompare(b,'it'));
       S.library.forEach(s=>{ if(s.cat===name) s.cat=v; });
       Object.keys(S.mcat).forEach(k=>{ if(S.mcat[k]===name) S.mcat[k]=v; });
-      saveCats(); saveLib(); saveMcat();
+      saveCats(); saveLib(); saveMcat(); delete S.catg[name];
     }
+    S.catg[v]=CatD.grp.value; saveCatg();
     catDlg.close(); done(v);
   };
   CatD.onDel=()=>{
     if(libEntries().some(e=>e.cat===name)){ CatD.err.textContent='Questa categoria non è vuota. Sposta o elimina prima quello che contiene.'; return; }
-    S.cats=S.cats.filter(c=>c!==name); saveCats(); catDlg.close(); done(null);
+    S.cats=S.cats.filter(c=>c!==name); saveCats(); delete S.catg[name]; saveCatg(); catDlg.close(); done(null);
   };
   catDlg.showModal();
 }
@@ -2405,7 +2430,7 @@ function mountRegia(root){
     if(v==='+'){ fillCats(); openCat(null,name=>setCat(name)); return; }
     setCat(v);
   }});
-  R.catEdit=h('button',{class:'ic',type:'button',title:'Rinomina o elimina questa categoria','aria-label':'Rinomina o elimina questa categoria',text:'✎',onclick:()=>openCat(libCat(),name=>setCat(name||CAT_SONGS))});
+  R.catEdit=h('button',{class:'ic',type:'button',title:'Rinomina, sposta o elimina questa categoria','aria-label':'Rinomina, sposta o elimina questa categoria',text:'✎',onclick:()=>openCat(libCat(),name=>setCat(name||CAT_SONGS))});
   R.libBtns=h('div',{class:'lib-btns'});
   R.sort=h('select',{id:'lib-sort','aria-label':'Ordina la libreria',title:'Ordina gli elementi di questa categoria',onchange:e=>{
     const all=Object.assign({},S.ui.libSort||{}); all[libCat()]=e.target.value; S.ui.libSort=all; store.set('ui',S.ui); renderLibrary();
@@ -2441,7 +2466,7 @@ function mountRegia(root){
 
   /* strumenti */
   R.tabs=h('div',{class:'tabs',role:'tablist'});
-  [['sfondi','Sfondi'],['bibbia','Bibbia'],['audio','Audio'],['ingressi','Suggeritore Canti'],['aspetto','Aspetto'],['logo','Logo'],['programma','Programma']].forEach(t=>{
+  [['sfondi','Sfondi'],['bibbia','Bibbia'],['audio','Audio'],['playlist','Playlist'],['ingressi','Suggeritore Canti'],['aspetto','Aspetto'],['logo','Logo'],['programma','Programma']].forEach(t=>{
     R.tabs.append(h('button',{class:'tab',role:'tab',id:'tab-'+t[0],dataset:{tab:t[0]},text:t[1],onclick:()=>{ S.dockTab=t[0]; renderDock(); }}));
   });
   R.panel=h('div',{class:'panel',role:'tabpanel'});
@@ -2659,8 +2684,8 @@ function mountRegia(root){
     const cur=libCat(), n=c=>ents.filter(e=>e.cat===c).length, opt=(v,t)=>h('option',{value:v,text:t});
     R.cat.replaceChildren(
       opt(CAT_ALL,'Tutto ('+ents.length+')'),
-      h('optgroup',{label:'Canti e presentazioni'},[CAT_SONGS].concat(S.cats).map(c=>opt(c,c+' ('+n(c)+')'))),
-      h('optgroup',{label:'Video, audio e immagini'},['Video','Audio','Immagini'].map(c=>opt(c,c+' ('+n(c)+')'))),
+      h('optgroup',{label:'Canti e presentazioni'},[CAT_SONGS].concat(S.cats.filter(c=>catGroup(c)==='pres')).map(c=>opt(c,c+' ('+n(c)+')'))),
+      h('optgroup',{label:'Video, audio e immagini'},['Video','Audio','Immagini'].concat(S.cats.filter(c=>catGroup(c)==='media')).map(c=>opt(c,c+' ('+n(c)+')'))),
       opt('+','Nuova categoria…'));
     R.cat.value=cur;
     R.catEdit.hidden=!isCustomCat(cur);
@@ -2668,7 +2693,7 @@ function mountRegia(root){
   function libButtons(cur){
     const custom=isCustomCat(cur), kinds=cur==='Video'?['video']:cur==='Audio'?['audio']:cur==='Immagini'?['image']:null;
     R.libBtns.replaceChildren();
-    if(!kinds) R.libBtns.append(h('button',{class:'btn btn--sm',type:'button',text:custom?'+ Presentazione':'+ Nuovo canto',onclick:()=>openEditor(null,custom?cur:CAT_SONGS)}));
+    if(!kinds&&!(custom&&catGroup(cur)==='media')) R.libBtns.append(h('button',{class:'btn btn--sm',type:'button',text:custom?'+ Presentazione':'+ Nuovo canto',onclick:()=>openEditor(null,custom?cur:CAT_SONGS)}));
     if(cur!==CAT_SONGS) R.libBtns.append(h('label',{class:'btn btn--sm filebtn'},'+ File',h('input',{class:'vh',id:'lib-media',type:'file',accept:kinds?kinds[0]+'/*':'video/*,audio/*,image/*',multiple:true,onchange:e=>{
       const fs=Array.prototype.slice.call(e.target.files); if(!fs.length) return;
       e.target.value='';
@@ -2805,7 +2830,7 @@ function mountRegia(root){
     }
     saveMcat(); S.selId=null; pushOut();
     renderPlaylist(); renderLibrary(); renderGrid();
-    if(S.dockTab==='sfondi'||S.dockTab==='audio') renderDock();
+    if(S.dockTab==='sfondi'||S.dockTab==='audio'||S.dockTab==='playlist') renderDock();
     toast('Tolto dalla libreria');
   }
   function libBox(it){
@@ -3734,6 +3759,64 @@ function mountRegia(root){
       range('opacity','lg-op','Opacità',20,100,5)),
       h('p',{class:'note',text:'Il logo resta in onda su tutte le slide, nella proiezione e nello schermo intero per vMix. Per un logo che si legga su ogni sfondo usa un file PNG con fondo trasparente. Con lo schermo nero il logo sparisce.'}));
   }
+  /* ---------- playlist di audio e video: si preparano qui e si aggiungono intere alla scaletta ---------- */
+  let plsQ='';
+  function plsToScaletta(l){
+    const ok=l.items.map(plInfo).filter(Boolean), miss=l.items.length-ok.length;
+    if(!ok.length){ toast('In questa playlist non c’è niente da aggiungere.'); return; }
+    const first={id:uid(),type:'header',title:l.name}; S.playlist.items.push(first);
+    ok.forEach(q=>{ const e=q.entry; S.playlist.items.push(e.kind==='youtube'?{id:uid(),type:'youtube',ytId:e.ytId,name:e.name}:{id:uid(),type:e.kind,mediaId:e.id,name:e.name}); });
+    savePl(); renderPlaylist();
+    toast((ok.length===1?'1 elemento aggiunto':ok.length+' elementi aggiunti')+' alla scaletta'+(miss?' · '+miss+(miss===1?' saltato: file non trovato':' saltati: file non trovati'):''));
+  }
+  function panelPlists(p){
+    const L=S.plists; let l=L.find(x=>x.id===S.ui.plCur)||L[0]||null;
+    const pick=id=>{ S.ui.plCur=id; saveUiSoon(); renderDock(); }, put=()=>{ savePlists(); renderDock(); };
+    const tot=x=>{ const d=x.items.map(plInfo).filter(q=>q&&isFinite(q.dur)).reduce((a,q)=>a+q.dur,0); return (x.items.length===1?'1 elemento':x.items.length+' elementi')+(d>0?' · '+fmtDur(d):''); };
+    const left=h('div',{class:'pls-l'},h('button',{class:'btn btn--sm',type:'button',id:'pls-new',text:'+ Nuova playlist',onclick:()=>{
+      let n=1, name='Nuova playlist'; while(L.some(x=>x.name===name)) name='Nuova playlist '+(++n);
+      const x={id:uid(),name:name,items:[]}; L.push(x); plsQ=''; savePlists(); pick(x.id); const f=$('#pls-name'); if(f){ f.focus(); f.select(); } }}));
+    const subs={};
+    L.forEach(x=>left.append(h('div',{class:'row'+(x===l?' sel':'')},h('button',{class:'row-main',type:'button','aria-pressed':String(x===l),onclick:()=>pick(x.id)},subs[x.id]=h('span',{class:'t'},x.name,h('span',{class:'sub',text:tot(x)}))))));
+    const right=h('div',{class:'pls-r'});
+    const lib=h('div',{class:'pls-r pls-lib'});
+    p.append(h('div',{class:'pls'},left,right,lib));
+    if(!l){ right.append(h('p',{class:'note',text:'Una playlist raccoglie brani audio, video e video di YouTube. La prepari una volta e la aggiungi intera alla scaletta quando serve.'})); return; }
+    const del=h('button',{class:'btn btn--sm btn--danger',type:'button',id:'pls-del',text:'Elimina playlist',onclick:()=>{
+      if(del.dataset.arm!=='1'){ del.dataset.arm='1'; del.textContent='Conferma: elimina'; setTimeout(()=>{ if(del.isConnected){ del.dataset.arm=''; del.textContent='Elimina playlist'; } },4000); return; }
+      S.plists=S.plists.filter(x=>x!==l); put(); }});
+    right.append(
+      h('div',{class:'fld'},h('label',{for:'pls-name',text:'Nome della playlist'}),h('input',{type:'text',id:'pls-name',autocomplete:'off',maxlength:60,value:l.name,
+        oninput:e=>{ l.name=e.target.value.trim()||'Playlist senza nome'; subs[l.id].firstChild.textContent=l.name; savePlists(); }})),
+      h('div',{class:'bar'},h('button',{class:'btn btn--cue',type:'button',id:'pls-add',text:'Aggiungi tutta alla scaletta',disabled:!l.items.length,onclick:()=>plsToScaletta(l)}),
+        h('label',{class:'btn btn--sm filebtn'},'+ File',h('input',{class:'vh',id:'pls-file',type:'file',accept:'audio/*,video/*',multiple:true,onchange:e=>{
+          const fs=Array.prototype.slice.call(e.target.files); if(!fs.length) return; e.target.value='';
+          Promise.all(fs.map(f=>addMedia(f,null,['audio','video']))).then(ms=>{ ms.forEach(m=>{ if(m) l.items.push({t:m.kind,id:m.id}); }); savePlists(); renderLibrary(); if(S.dockTab==='playlist') renderDock();
+            if(ms.some(m=>!m)) toast('Qualche file è stato saltato: qui vanno solo audio e video.'); });
+        }})),del));
+    const list=h('div',{class:'pls-items',id:'pls-items'}), n=l.items.length;
+    l.items.forEach((x,i)=>{
+      const q=plInfo(x), name=q?q.name:'File non trovato', mv=d=>{ const k=i+d; l.items.splice(k,0,l.items.splice(i,1)[0]); put(); };
+      list.append(h('div',{class:'row'},h('span',{class:'pls-n',text:String(i+1)}),h('div',{class:'row-main'},h('i',{class:'dot',style:'--k:'+KIND[x.t==='audio'?'audio':'video']}),
+        h('span',{class:'t'},name,h('span',{class:'sub',text:TYPE_NAME[x.t]+(q?isFinite(q.dur)?' · '+fmtDur(q.dur):'':' · non è più in libreria')}))),
+        h('div',{class:'row-acts row-acts--on'},
+          h('button',{class:'ic',type:'button',title:'Sposta su','aria-label':'Sposta su '+name,text:'↑',disabled:i===0,onclick:()=>mv(-1)}),
+          h('button',{class:'ic',type:'button',title:'Sposta giù','aria-label':'Sposta giù '+name,text:'↓',disabled:i===n-1,onclick:()=>mv(1)}),
+          h('button',{class:'ic',type:'button',title:'Togli dalla playlist','aria-label':'Togli dalla playlist '+name,text:'×',onclick:()=>{ l.items.splice(i,1); put(); }}))));
+    });
+    if(!n) list.append(h('p',{class:'note',text:'La playlist è vuota: cerca in «Aggiungi dalla libreria», oppure aggiungi dei file.'}));
+    const res=h('div',{class:'pls-items pls-res',id:'pls-res'});
+    const find=()=>{
+      const k=norm(plsQ.trim()), all=sortEntries(libEntries().filter(e=>(e.kind==='audio'||e.kind==='video'||e.kind==='youtube')&&!e.missing&&(!k||norm(e.name).indexOf(k)>=0||norm(e.cat).indexOf(k)>=0)),'nome');
+      res.replaceChildren(...all.slice(0,60).map(e=>h('div',{class:'row'},h('div',{class:'row-main'},h('i',{class:'dot',style:'--k:'+KIND[e.kind==='audio'?'audio':'video']}),
+        h('span',{class:'t'},e.name,h('span',{class:'sub',text:TYPE_NAME[e.kind]+(e.m&&isFinite(e.m.dur)?' · '+fmtDur(e.m.dur):'')+(isCustomCat(e.cat)?' · '+e.cat:'')}))),
+        h('div',{class:'row-acts row-acts--on'},h('button',{class:'ic',type:'button',title:'Aggiungi alla playlist','aria-label':'Aggiungi alla playlist '+e.name,text:'+',onclick:()=>{ l.items.push({t:e.kind,id:e.kind==='youtube'?e.ytId:e.id}); put(); }})))));
+      if(!all.length) res.append(h('p',{class:'note',text:'Nessun audio o video con questo nome.'}));
+      else if(all.length>60) res.append(h('p',{class:'note',text:'Altri '+(all.length-60)+': scrivi una parola per trovarli.'}));
+    };
+    right.append(list); lib.append(h('div',{class:'fld'},h('label',{for:'pls-q',text:'Aggiungi dalla libreria'}),h('input',{type:'text',id:'pls-q',autocomplete:'off',placeholder:'Cerca per nome o categoria',value:plsQ,oninput:e=>{ plsQ=e.target.value; find(); }})),res);
+    find();
+  }
   function renderDock(){
     A=null;
     /* se ridisegno la stessa scheda (per esempio Sfondi quando cambia il numero di colonne) resto dov'ero, sullo stesso sfondo */
@@ -3747,7 +3830,7 @@ function mountRegia(root){
     Array.prototype.forEach.call(R.tabs.children,b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.dockTab)));
     R.panel.replaceChildren();
     R.panel.setAttribute('aria-labelledby','tab-'+S.dockTab);
-    ({sfondi:panelBgs,bibbia:panelBible,audio:panelAudio,ingressi:panelIn,aspetto:p=>{ panelTheme(p); monLiteBox(p); },logo:panelLogo,programma:panelProgram})[S.dockTab](R.panel);
+    ({sfondi:panelBgs,bibbia:panelBible,audio:panelAudio,playlist:panelPlists,ingressi:panelIn,aspetto:p=>{ panelTheme(p); monLiteBox(p); },logo:panelLogo,programma:panelProgram})[S.dockTab](R.panel);
     R.dockShown=S.dockTab;
     if(same&&top>0){
       const back=()=>{

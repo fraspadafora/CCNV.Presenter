@@ -9,8 +9,8 @@ const { WebSocketServer } = require('ws');
 const pco = require('./pco');
 const cover = require('./cover');
 
-const VERSION = '0.16.4';
-const KV_KEYS = ['lib', 'pl', 'theme', 'bibs', 'bibCur', 'bgs', 'ui', 'cats', 'mcat', 'yt', 'logo', 'mvol', 'bguse'];
+const VERSION = '0.17.0';
+const KV_KEYS = ['lib', 'pl', 'theme', 'bibs', 'bibCur', 'bgs', 'ui', 'cats', 'mcat', 'yt', 'logo', 'mvol', 'bguse', 'catg', 'plists'];
 const KINDS = {
   video: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi'],
   audio: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'flac', 'wma', 'aiff', 'aif'],
@@ -49,7 +49,7 @@ function start(opts) {
   /* ---------- copie di sicurezza: dati/copie/AAAA-MM-GG, una al giorno, le ultime 14 ----------
      Canti, scaletta, sfondi, impostazioni dell'aspetto ed elenco dei file. Se un file è rovinato si riprende dalla copia più recente. */
   const copie = path.join(dataDir, 'copie'), recupero = [];
-  const NOMI = { lib: 'I canti', pl: 'La scaletta', media: 'L’elenco dei file', bgs: 'Gli sfondi', theme: 'L’aspetto del testo', cats: 'Le categorie', yt: 'I video di YouTube', logo: 'Il logo' };
+  const NOMI = { lib: 'I canti', pl: 'La scaletta', media: 'L’elenco dei file', bgs: 'Gli sfondi', theme: 'L’aspetto del testo', cats: 'Le categorie', plists: 'Le playlist', yt: 'I video di YouTube', logo: 'Il logo' };
   const giorni = () => { try { return fs.readdirSync(copie).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort().reverse(); } catch (e) { return []; } };
   const oggi = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
   /* legge un file; se c'è ma non si capisce lo mette da parte (non si butta niente) e riprende la copia */
