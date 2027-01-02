@@ -1,3 +1,7 @@
+**Controllo della memoria del PC.** Nel registro ora c'è quanta memoria riserva Proietta e quanta ne resta nel PC. Dopo l'avvio, e se la memoria sta per finire, scrive anche quali programmi ne usano di più (solo nome e quantità). Serve a capire da dove viene l'avviso «memoria esaurita» visto con Chrome il 2 gennaio.
+
+**Dalla 0.20.1**
+
 **Corretto:** il collegamento a ElevenLabs. Se la chiave viene rifiutata, Proietta prova anche il secondo modo di accesso previsto da ElevenLabs e, se non basta, «Prova» spiega il motivo: chiave non valida, permesso mancante o altro.
 
 **Dalla 0.20.0**

@@ -613,9 +613,9 @@ function start(cfg) {
   function loadTick() {
     try {
       const os = require('os'), now = Date.now(), cpu = os.cpus().reduce((a, c) => { const t = c.times; a[0] += t.user + t.nice + t.sys + t.irq; a[1] += t.idle; return a; }, [0, 0]);
-      const by = {}, cur = new Map(), sec = (now - load.at) / 1000; let mem = 0;
+      const by = {}, cur = new Map(), sec = (now - load.at) / 1000, big = ['', 0]; let mem = 0, priv = 0;
       app.getAppMetrics().forEach(p => {
-        const c = p.cpu.cumulativeCPUUsage, k = loadName(p); mem += p.memory.workingSetSize || 0;
+        const c = p.cpu.cumulativeCPUUsage, k = loadName(p); mem += p.memory.workingSetSize || 0; priv += p.memory.privateBytes || 0; if ((p.memory.privateBytes || 0) > big[1]) { big[0] = k; big[1] = p.memory.privateBytes; }
         if (c != null) { cur.set(p.pid, c); if (load.at && sec > 0) by[k] = (by[k] || 0) + (c - (load.prev.get(p.pid) || 0)) / sec * 100; }
         else by[k] = (by[k] || 0) + p.cpu.percentCPUUsage * os.cpus().length;
       });
@@ -625,14 +625,28 @@ function start(cfg) {
       load.prev = cur; load.cpu = cpu; load.at = now; load.n++;
       const live = !!out || rx > 0 || inp.rec.on || sg.n > 0 || sf.n > 0;
       if (first || (!live && load.n % 10)) return null;
+      const sm = process.getSystemMemoryInfo(), left = sm.swapTotal ? sm.swapFree / sm.swapTotal : 1;
+      if (left < 0.15) whoMem('memoria quasi finita');
       const line = 'PC ' + pc + '%; ' + Object.keys(by).map(k => [k, Math.round(by[k])]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0] + ' ' + x[1] + '%').join(', ') +
-        '; memoria ' + Math.round(mem / 1024) + ' MB, libera nel PC ' + Math.round(os.freemem() / 1048576) + ' MB; attesa massima ' + lag + ' ms; ricevitori NDI ' + rx +
+        '; memoria ' + Math.round(mem / 1024) + ' MB, libera nel PC ' + Math.round(os.freemem() / 1048576) + ' MB' + (priv ? ', riservata ' + Math.round(priv / 1024) + ' MB (di più: ' + big[0] + ' ' + Math.round(big[1] / 1024) + ')' : '') + (sm.swapTotal ? ', ancora riservabile nel PC ' + Math.round(sm.swapFree / 1024) + ' di ' + Math.round(sm.swapTotal / 1024) + ' MB' : '') + '; attesa massima ' + lag + ' ms; ricevitori NDI ' + rx +
         (sg.n ? '; suggeritore ' + sg.n + ' ascolti, ' + (sg.ms / 1000).toFixed(1).replace('.', ',') + ' s in media, massimo ' + (sg.max / 1000).toFixed(1).replace('.', ',') + ' s' + (sg.slow ? ', ' + sg.slow + ' troppo lenti' : '') : '') +
         (sf.n ? '; strofa ' + sf.n + ' ascolti, ' + (sf.tot / sf.n / 1000).toFixed(1).replace('.', ',') + ' s in media, massimo ' + (sf.max / 1000).toFixed(1).replace('.', ',') + ' s, accesa ' + Math.round(sf.lit / Math.max(1, sf.on) * 100) + '% del canto' : '');
       srv.log('carico:', line); return line;
     } catch (e) { return null; }
   }
+  /* chi occupa la memoria del PC (2 gennaio: Chrome diceva «memoria esaurita» e non si sapeva per colpa di chi). Solo nomi dei programmi e quantità,
+     90 secondi dopo l'avvio e quando la memoria sta per finire, al massimo ogni 5 minuti */
+  let whoAt = 0;
+  function whoMem(why) {
+    if (process.platform !== 'win32' && !process.env.PROIETTA_PS) return; const now = Date.now(); if (now - whoAt < 300000) return; whoAt = now;
+    const q = "Get-Process | Group-Object ProcessName | ForEach-Object { [pscustomobject]@{ n = $_.Name; c = $_.Count; m = [math]::Round(($_.Group | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB) } } | Sort-Object m -Descending | Select-Object -First 10 | ForEach-Object { $_.n + ' ' + $_.m + ' MB (' + $_.c + ')' }";
+    try {
+      const c = require('child_process').execFile(process.env.PROIETTA_PS || 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', q], { windowsHide: true, timeout: 20000 }, (e, out) => srv.log('memoria del PC (' + why + '):', e && !out ? 'non riesco a leggerla' : String(out).trim().split(/\r?\n/).join('; ').slice(0, 600)));
+      try { require('os').setPriority(c.pid, 10); } catch (e) {}
+    } catch (e) {}
+  }
   function loadStart() {
+    setTimeout(() => whoMem('dopo l’avvio'), +process.env.PROIETTA_CHI_MS || 90000);
     try { load.hist = require('perf_hooks').monitorEventLoopDelay({ resolution: 20 }); load.hist.enable(); } catch (e) {}
     loadTick(); setInterval(loadTick, +process.env.PROIETTA_CARICO_MS || 60000);
     setTimeout(() => { try { const g = app.getGPUFeatureStatus(); srv.log('scheda grafica: decodifica video', g.video_decode, '- disegno', g.gpu_compositing, '- rasterizzazione', g.rasterization); } catch (e) {} }, 8000);
