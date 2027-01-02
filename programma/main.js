@@ -1,12 +1,13 @@
 'use strict';
 /* Finestre di Proietta: regia e proiezione. Il resto vive in server.js e nella cartella web. */
-const { app, BrowserWindow, screen, ipcMain, session, powerSaveBlocker, Menu, shell, dialog, net, utilityProcess, webFrameMain } = require('electron');
+const { app, BrowserWindow, screen, ipcMain, session, powerSaveBlocker, Menu, shell, dialog, net, utilityProcess, webFrameMain, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Worker } = require('worker_threads');
 const server = require('./server');
 const updater = require('./aggiorna');
 const suggeritore = require('./suggeritore');
+const eleven = require('./eleven.js');
 const strofa = require('./strofa');
 
 function start(cfg) {
@@ -506,10 +507,15 @@ function start(cfg) {
   setInterval(statusWrite, +process.env.PROIETTA_STATO_MS || 30000);
 
   /* ---------- suggeritore dei canti ---------- */
+  const el0 = { t: 0 };
   const sugg = suggeritore.create({ dataDir: cfg.dataDir, codeDir: cfg.codeDir, log: (...a) => alog(...a), call: (m, ms) => asioCall(m, ms),
     input: () => ({ open: !!inp.state.open, inN: inp.state.inN || 0, ch: inp.cfg.ch }),
     send: v => { if (regia && !regia.isDestroyed()) regia.webContents.send('sg:state', v); },
-    fetch: u => net.fetch(u), calm: () => segui.calm() });
+    fetch: u => net.fetch(u), calm: () => segui.calm(), note: k => { try { el.note('locale', k); } catch (e) {} } });
+  /* ---------- ElevenLabs in parallelo, solo per confronto: la regia resta del motore locale ---------- */
+  const el = eleven.create(Object.assign({ dataDir: cfg.dataDir, codeDir: cfg.codeDir, log: (...a) => alog(...a), call: (m, ms) => asioCall(m, ms),
+    encrypt: s => (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(s).toString('base64') : null), decrypt: s => safeStorage.decryptString(Buffer.from(s, 'base64')),
+    changed: () => { clearTimeout(el0.t); el0.t = setTimeout(() => { if (regia && !regia.isDestroyed()) regia.webContents.send('el:state', el.view()); }, 300); } }, sugg.shared));
   /* ---------- strofa in risalto: la regia dice che canto è in onda, qui si riconosce la strofa ---------- */
   const segui = strofa.create({ dataDir: cfg.dataDir, codeDir: cfg.codeDir, log: (...a) => alog(...a), call: (m, ms) => asioCall(m, ms), ear: sugg.ear,
     input: () => ({ open: !!inp.state.open }),
@@ -572,6 +578,10 @@ function start(cfg) {
     return sugg.setOn(!!on);
   });
   ipcMain.handle('sg:boot', (e, v) => (isOurs(e.sender) ? sugg.setBoot(!!v) : null));
+  ipcMain.handle('el:state', e => (isOurs(e.sender) ? el.view() : null));
+  ipcMain.handle('el:set', (e, v) => (isOurs(e.sender) ? el.setOn(!!v) : null));
+  ipcMain.handle('el:key', (e, k) => (isOurs(e.sender) ? el.setKey(k) : null));
+  ipcMain.handle('el:test', e => (isOurs(e.sender) ? el.test() : null));
   ipcMain.handle('sg:vers', (e, v) => (isOurs(e.sender) ? sugg.setVers(!!v) : null));
   ipcMain.handle('sg:noverse', e => (isOurs(e.sender) ? sugg.rejectVerse() : null));
   ipcMain.handle('sg:reject', (e, id) => (isOurs(e.sender) ? sugg.reject(id) : null));
@@ -616,7 +626,7 @@ function start(cfg) {
       const live = !!out || rx > 0 || inp.rec.on || sg.n > 0 || sf.n > 0;
       if (first || (!live && load.n % 10)) return null;
       const line = 'PC ' + pc + '%; ' + Object.keys(by).map(k => [k, Math.round(by[k])]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0] + ' ' + x[1] + '%').join(', ') +
-        '; memoria ' + Math.round(mem / 1024) + ' MB; attesa massima ' + lag + ' ms; ricevitori NDI ' + rx +
+        '; memoria ' + Math.round(mem / 1024) + ' MB, libera nel PC ' + Math.round(os.freemem() / 1048576) + ' MB; attesa massima ' + lag + ' ms; ricevitori NDI ' + rx +
         (sg.n ? '; suggeritore ' + sg.n + ' ascolti, ' + (sg.ms / 1000).toFixed(1).replace('.', ',') + ' s in media, massimo ' + (sg.max / 1000).toFixed(1).replace('.', ',') + ' s' + (sg.slow ? ', ' + sg.slow + ' troppo lenti' : '') : '') +
         (sf.n ? '; strofa ' + sf.n + ' ascolti, ' + (sf.tot / sf.n / 1000).toFixed(1).replace('.', ',') + ' s in media, massimo ' + (sf.max / 1000).toFixed(1).replace('.', ',') + ' s, accesa ' + Math.round(sf.lit / Math.max(1, sf.on) * 100) + '% del canto' : '');
       srv.log('carico:', line); return line;
@@ -677,14 +687,14 @@ function start(cfg) {
     if (asioOk && inp.cfg.on && inp.cfg.name) setTimeout(inApply, 1200);     // anche l'ingresso da Dante
     if (asioOk) setTimeout(async () => {                                      // e il suggeritore, se va acceso all'avvio
       if (sugg.view().atBoot || segui.wants()) await earOn();
-      sugg.boot(); segui.boot(); autoTick();
+      sugg.boot(); segui.boot(); el.boot(); autoTick();
     }, 2500);
 
     loadStart();
     const onScreens = () => { if (outDisplay !== null && !screen.getAllDisplays().some(d => d.id === outDisplay)) closeOutput(); else notify(); };
     screen.on('display-added', onScreens); screen.on('display-removed', onScreens); screen.on('display-metrics-changed', onScreens);
 
-    if (process.env.PROIETTA_TEST) require(process.env.PROIETTA_TEST)({ app: app, regia: regia, base: base, srv: srv, openOutput: openOutput, closeOutput: closeOutput, displays: displays, getOut: () => out, asio: asio, ndi: ndi, upd: upd, inp: inp, sugg: sugg, segui: segui, autoTick: autoTick, ndiConns: ndiConns, loadTick: loadTick });
+    if (process.env.PROIETTA_TEST) require(process.env.PROIETTA_TEST)({ app: app, regia: regia, base: base, srv: srv, openOutput: openOutput, closeOutput: closeOutput, displays: displays, getOut: () => out, asio: asio, ndi: ndi, upd: upd, inp: inp, sugg: sugg, el: el, segui: segui, autoTick: autoTick, ndiConns: ndiConns, loadTick: loadTick });
   });
 }
 

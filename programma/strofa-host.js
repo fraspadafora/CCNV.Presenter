@@ -7,7 +7,7 @@ const port = process.parentPort, post = m => port.postMessage(m);
 try { os.setPriority(process.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch (e) {}
 
 const TAIL = 2, L = 6, D = 512;
-let ort = null, enc = null, dec = null, tk = null, song = null, fol = null, want = null, busy = false, cur, lastP = 0;
+let ort = null, enc = null, dec = null, tk = null, song = null, fol = null, want = null, busy = false, cur, lastP = 0, gruppo = 6;
 
 async function start() {
   const t0 = Date.now(), dir = process.env.PROIETTA_STROFA_MODELLO;
@@ -36,11 +36,21 @@ async function hear(m) {
   if (rms(0, x.length) >= f.o.rms) {
     const me = S.mel(x, x.length / 16000 + TAIL), r = await enc.run({ mel: new ort.Tensor('float32', me.data, [1, 80, me.frames]) });
     const ck = r.n_layer_cross_k, cv = r.n_layer_cross_v;
-    const run = async (tokens, cerca, B, n, K) => {
+    const uno = async (tokens, cerca, B, n, K) => {
       const z = new Float32Array(L * B * n * D), big = a => { const q = new BigInt64Array(a.length); for (let i = 0; i < a.length; i++) q[i] = BigInt(a[i]); return q; };
       const o = await dec.run({ tokens: new ort.Tensor('int64', big([].concat(...tokens)), [B, n]), cerca: new ort.Tensor('int64', big(cerca), [B, n, K]),
         in_n_layer_self_k_cache: new ort.Tensor('float32', z, [L, B, n, D]), in_n_layer_self_v_cache: new ort.Tensor('float32', z, [L, B, n, D]), n_layer_cross_k: ck, n_layer_cross_v: cv, offset: new ort.Tensor('int64', new BigInt64Array(1), [1]) });
       return o.lp.data;
+    };
+    // a piccoli gruppi: tutto insieme chiede blocchi di memoria molto grandi, che sul PC della chiesa a volte vengono rifiutati (2 gennaio)
+    const run = async (tokens, cerca, B, n, K) => {
+      const out = new Float32Array(B * n * K);
+      for (let i = 0; i < B;) {
+        const m = Math.min(gruppo, B - i);
+        try { out.set(await uno(tokens.slice(i, i + m), cerca.slice(i * n * K, (i + m) * n * K), m, n, K), i * n * K); i += m; }
+        catch (e) { if (gruppo <= 1 || !/alloc|memor/i.test(String(e && e.message))) throw e; gruppo = Math.max(1, gruppo >> 1); post({ t: 'nota', msg: 'memoria scarsa (libera ' + Math.round(os.freemem() / 1048576) + ' MB): calcolo a gruppi di ' + gruppo }); }
+      }
+      return out;
     };
     const p = await S.punteggi(f.c, run, { ntok: song && song.letto ? 26 : 22 });
     if (fol === f) f.heard(p, m.at);

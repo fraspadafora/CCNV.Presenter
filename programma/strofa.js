@@ -44,6 +44,7 @@ function create(o) {
       if (m.t === 'pronto') { ready = true; o.log('strofa in risalto: pronta in', m.ms, 'ms'); if (song) p.postMessage({ t: 'canto', song: song }); state(); }
       else if (m.t === 'fatto') { busy = 0; fails = 0; ms.n++; ms.tot += m.ms; ms.max = Math.max(ms.max, m.ms); }
       else if (m.t === 'strofa') { if (!song || m.key !== song.key || !st.on) return; if (m.blk !== st.blk) o.log('strofa in risalto:', m.blk === null ? 'nessuna' : (m.blk + 1) + 'ª', '(' + Math.round(m.p * 100) + '%)', song.title); set({ blk: m.blk, p: m.p }); }
+      else if (m.t === 'nota') o.log('strofa in risalto:', m.msg);
       else if (m.t === 'errore') { busy = 0; o.log('strofa in risalto: errore', m.msg); if (m.fatal) { fails = 9; stop(); set({ status: 'errore', msg: 'La strofa in risalto non riesce a partire: ' + m.msg.split('\n')[0] }); } }
     });
     p.on('exit', c => {

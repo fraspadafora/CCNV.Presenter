@@ -1,3 +1,9 @@
+**Confronto con ElevenLabs (facoltativo).** Nella scheda «Suggeritore Canti» si può inserire una chiave di ElevenLabs: il suo riconoscimento ascolta gli stessi canali in parallelo e annota canti e versetti che avrebbe proposto, con l'ora, in `dati/confronto`. In regia comandano sempre le proposte del computer. Se mancano internet o crediti si ferma solo il confronto. Mentre è acceso, l'audio di voci e pastore va ai server di ElevenLabs. Spento di serie.
+
+**Corretto:** la lettura seguita e la strofa in risalto a volte si fermavano con «bad allocation» nel registro. Ora il calcolo usa blocchi di memoria più piccoli e, se la memoria non basta, riprova da solo.
+
+**Dalla 0.18.0**
+
 **Versetti riconosciuti durante la predica.** Con il suggeritore acceso, quando parla il pastore Proietta riconosce i versetti che nomina («Giovanni 3, versetto 16») o che legge, e li propone in cima alle slide. «Manda in onda» li proietta, «Apri» (tasto S) li prepara senza mandarli in onda, «In scaletta» li tiene per dopo. Niente va in onda da solo. Si spegne dalla scheda «Suggeritore Canti».
 
 **Segui la lettura.** Quando un passo è in onda, la frase che si sta leggendo resta piena e il resto si attenua, in regia e in sala, come per le strofe. Sotto il monitor c'è scritto quale versetto si sta leggendo e quando premere Avanti. Se non è sicuro, il testo resta intero. Usa lo stesso pulsante di «Strofa in risalto».

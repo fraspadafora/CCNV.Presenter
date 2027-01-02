@@ -63,7 +63,7 @@ function create(o) {
   }
 
   /* ---------- versetti: la ricerca sta in un thread a parte (versetti-worker.js) ---------- */
-  let vw = null, vFile = '', vSeq = 0; const vWait = new Map();
+  let vw = null, vFile = '', vSeq = 0, bibIds = []; const vWait = new Map();
   function vAsk(m) { return new Promise(res => { if (!vw) return res({}); const id = ++vSeq; vWait.set(id, res); setTimeout(() => { if (vWait.delete(id)) res({}); }, 15000); vw.postMessage(Object.assign({ id: id }, m)); }); }
   async function vReady() {
     // la versione della Bibbia scelta in regia, se il file c'è; altrimenti la Riveduta inclusa
@@ -71,7 +71,7 @@ function create(o) {
     try { const id = JSON.parse(fs.readFileSync(path.join(o.dataDir, 'archivio', 'bibCur.json'), 'utf8')), g = path.join(o.dataDir, 'bibbie', String(id).replace(/[^\w-]/g, '') + '.json'); if (id !== 'riveduta' && fs.statSync(g).size > 2e6) f = g; } catch (e) {}
     if (vw && vFile === f) return true;
     if (!vw) {
-      const ids = JSON.parse(fs.readFileSync(path.join(o.codeDir, 'web', 'bibbie', 'riveduta.json'), 'utf8')).libri.map(x => x[0]), w = vw = new Worker(path.join(o.codeDir, 'versetti-worker.js'), { workerData: { ids: ids } });
+      const ids = JSON.parse(fs.readFileSync(path.join(o.codeDir, 'web', 'bibbie', 'riveduta.json'), 'utf8')).libri.map(x => x[0]), w = vw = new Worker(path.join(o.codeDir, 'versetti-worker.js'), { workerData: { ids: bibIds = ids } });
       w.on('message', r => { const q = vWait.get(r.id); if (q) { vWait.delete(r.id); q(r); } });
       w.on('error', e => { o.log('versetti: errore', String(e.message || e)); if (vw === w) { vw = null; vFile = ''; } });
     }
@@ -83,6 +83,7 @@ function create(o) {
     const r = await vAsk({ t: 'testo', text: text, at: Date.now() / 1000 }); if (r.err) { o.log('versetti: errore', r.err); return; }
     const c = r.cur ? Object.assign({ name: LIBRI[r.cur.b][0], id: [r.cur.b, r.cur.c, r.cur.v1, r.cur.v2].join('.') }, r.cur) : null;
     if (r.ch) o.log('versetti:', c ? c.name + ' ' + c.c + (c.v1 ? ':' + c.v1 + (c.v2 ? '-' + c.v2 : '') : '') + (c.v && c.v !== c.v1 ? ' (legge il ' + c.v + ')' : '') + (c.via === 'rif' ? ', detto' : ', citato') : 'fine');
+    if (r.ch && c && o.note) o.note({ tipo: 'versetto', cosa: c.name + ' ' + c.c + (c.v1 ? ':' + c.v1 + (c.v2 ? '-' + c.v2 : '') : '') + (c.v && c.v !== c.v1 ? ' (legge il ' + c.v + ')' : ''), via: c.via });
     st.verse = c;
   }
 
@@ -149,6 +150,7 @@ function create(o) {
     fs.writeFileSync(wf, wav16(g.pcm instanceof Int16Array ? g.pcm : new Int16Array(g.pcm)));
     const t0 = lastRun = Date.now(), r = await whisper(wf), took = Date.now() - t0;
     ms.n++; ms.tot += took; ms.max = Math.max(ms.max, took); if (r.err === 'troppo lento') ms.slow++;
+    if (o.note) o.note(r.ok ? { tipo: 'testo', ms: took, testo: r.text } : { tipo: 'errore', codice: r.err });
     return Object.assign(r, { took: took });
   }
   async function tick() {
@@ -182,7 +184,7 @@ function create(o) {
       // senza canali «voce» predica e canti arrivano insieme dal mix: si cercano anche i versetti
       if (st.vers && !I.ch.slice(0, I.inN).some(c => c && c.role === 'voce')) await verses(r.text);
       const ev = sug.step(r.text, Date.now() / 1000);
-      ev.forEach(e => o.log('suggeritore:', e.k, e.song.title, e.song.sec || ''));
+      ev.forEach(e => { o.log('suggeritore:', e.k, e.song.title, e.song.sec || ''); if (o.note) o.note({ tipo: 'canto', evento: e.k, cosa: e.song.title, sezione: e.song.sec || '' }); });
       st.last = { ms: took, text: r.text.slice(0, 200), at: Date.now() };
       set({ status: 'ascolto', msg: '', song: sug.cur ? Object.assign({}, sug.cur) : null });
     } catch (e) { o.log('suggeritore: errore', String(e && e.stack || e)); set({ status: 'errore', msg: 'Errore del suggeritore: ' + String(e.message || e) }); }
@@ -214,6 +216,8 @@ function create(o) {
     reject(id) { sug.rejectSong(String(id), Date.now() / 1000); set({ song: null }); return view(); },
     scaletta(ids) { scal = Array.isArray(ids) ? ids.map(String).slice(0, 200) : []; sug.setScaletta(scal); },
     levels: levels,
+    /* per il motore ElevenLabs, che usa gli stessi canali, la stessa libreria e la stessa Bibbia */
+    shared: { active: () => st.on && o.input().open, sync: syncFeed, moment: moment, library: () => { loadLib(); return sug.lib; }, scaletta: () => scal, bible: () => (st.vers && vFile ? { file: vFile, ids: bibIds } : (st.vers && vReady().catch(() => {}), null)) },
     stats() { const r = { n: ms.n, ms: ms.n ? ms.tot / ms.n : 0, max: ms.max, slow: ms.slow }; ms = { n: 0, tot: 0, max: 0, slow: 0 }; return r; },
     inputChanged() { feedKey = ''; },
     /* l'orecchio è uno solo: la strofa in risalto usa gli stessi canali e gli stessi livelli, anche a suggeritore spento */

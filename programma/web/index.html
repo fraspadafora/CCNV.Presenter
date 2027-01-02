@@ -3649,8 +3649,27 @@ function mountRegia(root){
     if(v.on&&v.feed) box.append(h('p',{class:'note',text:v.feed+'. I ruoli si cambiano qui sopra, canale per canale.'}));
     if(v.on&&v.last) box.append(h('p',{class:'sg-heard',id:'sg-heard',text:'Ultimo ascolto ('+(v.last.ms/1000).toFixed(1).replace('.',',')+' s di calcolo): «'+(v.last.text||'—')+'»'}));
   }
+  /* ElevenLabs in parallelo al motore locale: solo confronto. Il riquadro si disegna una volta e poi si aggiorna, così la chiave si scrive in pace */
+  const El={v:null,up:null};
+  if(Sg.el&&Sg.el.elState){ Sg.el.elState().then(v=>{ El.v=v; if(El.up) El.up(); }).catch(()=>{}); Sg.el.onEl(v=>{ El.v=v; if(El.up) El.up(); }); }
+  function elPanel(){
+    const box=h('div',{class:'sg-box',id:'el-box'}); El.up=null; if(!Sg.el||!Sg.el.elState) return box;
+    const got=r=>{ if(r) El.v=r; if(El.up) El.up(); };
+    const on=h('input',{type:'checkbox',id:'el-on',onchange:e=>Sg.el.elSet(e.target.checked).then(got)}),
+      key=h('input',{type:'password',class:'in',style:'flex:0 1 260px',id:'el-key',autocomplete:'off',spellcheck:false,'aria-label':'Chiave API di ElevenLabs'}),
+      sv=h('button',{class:'btn',type:'button',id:'el-save',text:'Salva chiave',onclick:()=>{ const k=key.value.trim(); if(!k){ key.focus(); return; } Sg.el.elKey(k).then(r=>{ key.value=''; got(r); }); }}),
+      tr=h('button',{class:'btn',type:'button',id:'el-test',text:'Prova',onclick:()=>{ tr.disabled=true; Sg.el.elTest().then(got).finally(()=>{ tr.disabled=false; }); }}),
+      rt=h('p',{class:'note',role:'status',id:'el-prova'}), stt=h('p',{class:'note',role:'status',id:'el-st'}), txt=h('p',{class:'sg-heard',id:'el-heard'});
+    box.append(h('h3',{class:'out-h',text:'Confronto con ElevenLabs'}),
+      h('p',{class:'note',text:'Ascolta gli stessi canali in parallelo e annota cosa avrebbe proposto. Le proposte in regia restano quelle del computer. Serve internet: mentre è acceso, l’audio di voci e pastore va ai server di ElevenLabs.'}),
+      h('div',{class:'bar'},key,sv,tr),rt,h('label',{class:'chk'},on,h('span',{text:'Ascolta anche con ElevenLabs'})),stt,txt);
+    El.up=()=>{ const v=El.v||{}; on.checked=!!v.on; on.disabled=!v.hasKey&&!v.on; key.placeholder=v.hasKey?'Chiave salvata':'Chiave API'; tr.disabled=!v.hasKey; rt.textContent=v.test||''; rt.hidden=!v.test;
+      stt.className=v.status==='fermo'?'err':'note'; stt.textContent=!v.hasKey?'Inserisci la chiave per cominciare.':!v.on?'Spento.':(v.msg||'In ascolto.')+' Oggi: '+v.min+' min.'+(v.song?' Canto: '+v.song+'.':'')+(v.verse?' Versetto: '+v.verse+'.':'');
+      txt.hidden=!(v.on&&v.text); txt.textContent='«'+(v.text||'')+'»'; };
+    El.up(); return box;
+  }
   function panelIn(p){
-    Sf.box=h('div',{class:'sg-box'}); Sg.box=h('div',{class:'sg-box'}); p.append(Sg.box,Sf.box); renderSgPanel(); renderSfPanel();
+    Sf.box=h('div',{class:'sg-box'}); Sg.box=h('div',{class:'sg-box'}); p.append(Sg.box,Sf.box,elPanel()); renderSgPanel(); renderSfPanel();
     p.append(h('p',{class:'note',style:'margin-top:18px',text:'Qui sotto Proietta ascolta i canali che arrivano da Dante (voci, pastori, mix dello streaming), che servono al suggeritore, e li può registrare per le prove. È separato dalla riproduzione di brani e video, che resta nella scheda Audio.'}),inPanel());
     renderIn();   // il riquadro ora è nella pagina: va disegnato qui
   }

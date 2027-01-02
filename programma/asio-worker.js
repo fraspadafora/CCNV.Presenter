@@ -127,6 +127,14 @@ function sgPush(f, frames, nch, base) {
     for (let i = 0; i < frames; i++) { const y = ch.down.add(f[i * nch + c]); if (y !== null) { ch.ring[ch.w % SG_LEN] = y; ch.w++; } }
   }
 }
+/* audio nuovo dopo il campione «from», senza buchi né doppioni (per il riconoscimento via internet) */
+function sgTail(slot, from) {
+  const L = sg ? sg.chans.filter(c => c.slot === slot) : []; if (!L.length) return { ok: false, err: 'nessun canale' };
+  let w = Infinity; for (const c of L) w = Math.min(w, c.w);
+  if (from == null || from > w || w - from > SG_LEN / 2) return { ok: true, pos: w, pcm: null };
+  const out = new Float32Array(w - from); for (const c of L) for (let k = 0; k < out.length; k++) out[k] += c.ring[(from + k) % SG_LEN];
+  return { ok: true, pos: w, pcm: out };
+}
 /* somma dei canali degli ultimi sec secondi, portata a un livello comodo per il riconoscimento */
 function sgGrab(sec, slot) {
   const L = sg ? sg.chans.filter(c => c.slot === (slot || 'voci')) : [];
@@ -518,6 +526,7 @@ parentPort.on('message', m => {
   else if (m.t === 'rec') r = m.on ? recStart(m) : recStop();
   else if (m.t === 'sugg') r = sgSet(m.chans, m.past);
   else if (m.t === 'sgrab') r = sgGrab(m.sec, m.slot);
+  else if (m.t === 'stail') r = sgTail(m.slot, m.from);
   else if (m.t === 'dump') r = dumpFake(m.file || workerData.wav);
   else r = { ok: false, err: 'richiesta sconosciuta' };
   post(Object.assign({ id: m.id }, r));
