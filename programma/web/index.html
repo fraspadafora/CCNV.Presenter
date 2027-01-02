@@ -375,6 +375,25 @@ input[type=range]{accent-color:var(--cue);min-width:90px}
 .mnav{display:none}
 .toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:8px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20;max-width:calc(100% - 32px);text-align:center}
 .toast.show{opacity:1}
+.toast.act{display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px}
+.toast.act.show{pointer-events:auto}
+.toast button{border:0;border-radius:6px;padding:7px 14px;background:var(--bg);color:var(--text);font-weight:600}
+/* passi della Bibbia: togliere una slide, tutte, o tenerne una */
+.thumb-w{position:relative;display:flex;min-width:0}
+.thumb-w .thumb{flex:1;min-width:0}
+.thumb-w .cap{padding-right:34px}
+.thumb-x{position:absolute;right:3px;bottom:0;width:30px;height:28px;border:0;border-radius:5px;background:none;color:var(--muted);font-size:17px;line-height:1}
+@media(pointer:coarse){.thumb-x{width:42px;height:40px;right:0;bottom:0}.thumb-w .cap{padding-right:44px}}
+.thumb-x:hover,.thumb-x:focus-visible{background:var(--panel2);color:var(--text)}
+.thumb.is-cur:not(.off)+.thumb-x{display:none}
+.thumb-w .thumb.is-cur:not(.off) .cap{padding-right:8px}
+.btn--del{border-color:#a5493d;color:#ff9b8f}
+.askdel{flex:1 0 100%;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 12px;border:1px solid var(--live);border-radius:8px;background:#2b1815}
+.askdel span{flex:1;min-width:180px}
+.askdel .go{background:var(--live);border-color:var(--live);color:#12151a;font-weight:600}
+.row.prov{border:1px dashed #f5b84a;background:#2a2414;margin-bottom:8px}
+.row.prov .sub{color:#f5b84a}
+.row.prov .row-acts{display:flex}
 
 .tile-w{position:relative}
 .tile-w .tile{width:100%}
@@ -2595,9 +2614,49 @@ function mountRegia(root){
     root.scrollTop=0; restyleAll();
   }
   let toastT=0;
-  function toast(msg,ms){ R.toast.textContent=msg; R.toast.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>R.toast.classList.remove('show'),ms||2200); }
+  function toast(msg,ms){ R.toast.textContent=msg; R.toast.classList.remove('act'); R.toast.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>R.toast.classList.remove('show'),ms||2200); }
 
+  function toastUndo(msg,fn){
+    toast(msg,9000); R.toast.classList.add('act');
+    R.toast.append(h('button',{type:'button',id:'undo',text:'Annulla',onclick:()=>{ R.toast.classList.remove('show'); fn(); }}));
+  }
+  /* ---------- passi della Bibbia: togliere versetti (richiesta del 2 gennaio) ---------- */
+  let askDel=null;
+  const bibAir=it=>S.live.itemId===it.id&&S.out.textOn;
+  function bibTitle(t,sl){
+    const n=[]; sl.forEach(x=>x.parts.forEach(p=>n.push(p.n))); const g=[];
+    n.forEach(v=>{ const l=g[g.length-1]; if(l&&v===l[1]+1) l[1]=v; else g.push([v,v]); });
+    return t.replace(/:.*$/,'')+':'+g.map(x=>x[0]===x[1]?x[0]:x[0]+'-'+x[1]).join(',');
+  }
+  const bibDraw=()=>{ renderPlaylist(); renderLibrary(); renderGrid(); renderSg(); };
+  /* cambia le slide di un passo; quella in onda resta la stessa. Senza slide il passo sparisce */
+  function bibSet(it,sl,msg){
+    const was={slides:it.slides,title:it.title,pos:S.playlist.items.indexOf(it),sel:S.selId}, cur=S.live.itemId===it.id?it.slides[S.live.idx]:null, air=bibAir(it), prov=it.id==='__bibbia';
+    askDel=null;
+    if(sl.length){ it.slides=sl; it.title=bibTitle(was.title,sl); if(!prov) savePl(); }
+    else{
+      if(prov){ S.scratch=null; if(it.sg&&Sg.el&&Sg.el.sgNoVerse&&Sg.v&&Sg.v.verse) Sg.el.sgNoVerse().then(v=>{ if(v){ Sg.v=v; renderSg(); } }).catch(()=>{}); }
+      else{ S.playlist.items.splice(was.pos,1); savePl(); }
+      if(S.selId===it.id) S.selId=it.back&&itemById(it.back)?it.back:null;
+    }
+    const k=cur?sl.indexOf(cur):-1;
+    if(cur){
+      if(k>=0) S.live.idx=k; else{ S.live={itemId:null,idx:-1}; if(air) S.out.textOn=false; }
+      S.out.next=slideAt(peek(1)); pushOut();
+    }
+    bibDraw();
+    toastUndo(msg,()=>{
+      if(prov){ if(S.scratch&&S.scratch!==it){ toast('Nel frattempo è arrivato un altro passo'); return; } S.scratch=it; }
+      else if(S.playlist.items.indexOf(it)<0) S.playlist.items.splice(Math.min(was.pos,S.playlist.items.length),0,it);
+      const now=S.live.itemId===it.id?it.slides[S.live.idx]:null;
+      it.slides=was.slides; it.title=was.title; if(!prov) savePl();
+      if(now){ S.live.idx=Math.max(0,it.slides.indexOf(now)); S.out.next=slideAt(peek(1)); pushOut(); }
+      S.selId=was.sel; bibDraw();
+    });
+  }
+  function bibDel(it){ if(bibAir(it)){ askDel=it.id; S.selId=it.id; renderPlaylist(); renderLibrary(); renderGrid(); if(isNarrow()) setPane('slide'); } else bibSet(it,[],it.title+' tolto'); }
   function select(id){
+    if(askDel!==id) askDel=null;
     S.selId=id; renderPlaylist(); renderLibrary(); renderGrid();
     if(isNarrow()) setPane('slide');
   }
@@ -2684,7 +2743,11 @@ function mountRegia(root){
   function renderPlaylist(){
     pcoBox();
     R.pl.replaceChildren();
-    const items=S.playlist.items;
+    const items=S.playlist.items, pv=S.scratch;
+    if(pv) R.pl.append(h('div',{class:'row prov'+(S.selId===pv.id?' sel':''),dataset:{id:pv.id}},
+      h('button',{class:'row-main',onclick:()=>select(pv.id)},h('i',{class:'dot',style:'--k:'+KIND.bibbia}),
+        h('span',{class:'t'},pv.title,h('span',{class:'sub',text:(pv.sg?'Dal suggeritore':'Dalla Bibbia')+' · '+pv.slides.length+' slide'}))),
+      h('div',{class:'row-acts'},h('button',{class:'ic',id:'prov-x',title:'Togli il passo','aria-label':'Togli il passo',text:'×',onclick:()=>bibDel(pv)}))));
     if(!items.length) R.pl.append(h('p',{class:'empty',text:'La scaletta è vuota. Aggiungi un canto dalla libreria con il pulsante +, un file, oppure scaricala da Planning Center.'}));
     items.forEach((it,i)=>{
       if(it.type==='header'){
@@ -2898,11 +2961,21 @@ function mountRegia(root){
       song?h('button',{class:'btn btn--sm',text:'Modifica',onclick:()=>openEditor(song)}):null,
       it.virtual?h('button',{class:'btn btn--sm btn--cue',text:'Aggiungi alla scaletta',onclick:()=>addSong(song.id)}):null
     ].forEach(n=>{ if(n) R.ih.append(n); });
+    const bib=it.type==='bible';
+    if(bib&&sl.length){
+      const at=Math.max(0,S.live.itemId===it.id?S.live.idx:it.at?it.slides.indexOf(it.at):0), num=sl[at].ref.split(':')[1];
+      if(sl.length>1) R.ih.append(h('button',{class:'btn btn--sm',type:'button',id:'bib-uno',text:'Tieni solo il '+num,title:'Toglie gli altri versetti del passo',onclick:()=>{ const x=it.slides[at]; if(x) bibSet(it,[x],'Tenuto solo '+x.ref); }}));
+      R.ih.append(h('button',{class:'btn btn--sm btn--del',type:'button',id:'bib-tutti',text:sl.length>1?'Togli tutti':'Togli',onclick:()=>bibDel(it)}));
+      if(askDel===it.id) R.ih.append(h('div',{class:'askdel',role:'alert'},h('span',{text:(S.live.itemId===it.id&&sl[S.live.idx]?sl[S.live.idx].ref:'Il passo')+' è in onda. Togliendo il passo sparisce anche dallo schermo.'}),
+        h('button',{class:'btn btn--sm',type:'button',id:'del-no',text:'Lascia',onclick:()=>{ askDel=null; renderGrid(); }}),
+        h('button',{class:'btn btn--sm go',type:'button',id:'del-si',text:'Togli',onclick:()=>bibSet(it,[],it.title+' tolto')})));
+    }
     if(!sl.length) R.grid.append(h('p',{class:'empty',text:'Questo elemento non ha slide.'}));
     sl.forEach((s,i)=>{
       const st=h('span',{class:'stage'});
-      R.grid.append(h('button',{class:'thumb',dataset:{idx:i},style:'--k:'+KIND[s.kind],'aria-label':'Slide '+(i+1)+', '+s.label,onclick:()=>goLive(it.id,i)},
-        st,h('span',{class:'cap'},h('span',{class:'n',text:String(i+1)}),h('span',{class:'l',text:s.label}),h('span',{class:'tag',text:'IN ONDA'}))));
+      const tb=h('button',{class:'thumb',dataset:{idx:i},style:'--k:'+KIND[s.kind],'aria-label':'Slide '+(i+1)+', '+s.label,onclick:()=>goLive(it.id,i)},
+        st,h('span',{class:'cap'},h('span',{class:'n',text:String(i+1)}),h('span',{class:'l',text:s.label}),h('span',{class:'tag',text:'IN ONDA'})));
+      R.grid.append(bib?h('div',{class:'thumb-w'},tb,h('button',{class:'thumb-x',type:'button',title:'Togli questa slide','aria-label':'Togli '+it.slides[i].ref,text:'×',onclick:()=>{ const x=it.slides[i]; bibSet(it,it.slides.filter(y=>y!==x),x.ref+' tolto'); }})):tb);
       paintStage(st,{text:s,textOn:true,theme:S.theme},{bg:false});
     });
     markLive(true);
@@ -3319,7 +3392,7 @@ function mountRegia(root){
           h('span',{class:'note',text:'Tocca un versetto per mandarlo in onda subito.'})));
         slides.forEach((sl,i)=>{
           res.append(h('button',{class:'verse',type:'button',dataset:{i:i,t:pas.title},onclick:()=>{
-            S.scratch={id:'__bibbia',type:'bible',title:pas.title,ver:vname,slides:slides}; goLive('__bibbia',i);
+            S.scratch={id:'__bibbia',type:'bible',title:pas.title,ver:vname,slides:slides,at:slides[i],back:S.selId!=='__bibbia'?S.selId:S.scratch&&S.scratch.back}; goLive('__bibbia',i); renderPlaylist(); if(S.selId==='__bibbia') renderGrid();
           }},h('span',{class:'n',text:sl.ref.split(':')[1]}),h('span',{text:sl.parts.map(x=>x.t).join(' ')})));
         });
         markVerse();
@@ -3541,10 +3614,10 @@ function mountRegia(root){
     const from=v.v&&(v.v<v1||v.v>(v.v2||v1))?v.v:v1, end=v.v2&&from<=v.v2?v.v2:Math.min(n.length,from+19);
     const pas=passage({b:v.b,c:v.c,v1:from,v2:end}); if(!pas) return null;
     const sl=passageSlides(pas,v.v2&&from<=v.v2?b.per:1), idx=Math.max(0,sl.findIndex(x=>x.parts.some(p=>p.n===at)));
-    return {v:v,item:{id:'__bibbia',type:'bible',title:pas.title,ver:b.data.name,slides:sl},idx:idx,ref:v.v1?cap+(v.v2&&from===v1?v1+'-'+v.v2:at):cap.slice(0,-1),txt:n[at-1]||'',cap:!v.v1};
+    return {v:v,item:{id:'__bibbia',type:'bible',title:pas.title,src:pas.title,sg:true,ver:b.data.name,slides:sl,at:sl[idx]},idx:idx,ref:v.v1?cap+(v.v2&&from===v1?v1+'-'+v.v2:at):cap.slice(0,-1),txt:n[at-1]||'',cap:!v.v1};
   }
-  function vsGo(live){ const n=vsNow(); if(!n) return false; if(!n.giu) S.scratch=n.item; if(live) goLive(n.item.id,n.idx); select(n.item.id); renderSg(); return true; }
-  function vsAdd(){ const n=vsNow(); if(!n) return; const it=Object.assign({},n.item,{id:uid()}); if(!n.v.v2){ it.slides=[n.item.slides[n.idx]]; it.title=it.slides[0].ref; } S.playlist.items.push(it); savePl(); renderPlaylist(); toast('Aggiunto alla scaletta'); }
+  function vsGo(live){ const n=vsNow(); if(!n) return false; if(!n.giu){ n.item.back=S.selId!=='__bibbia'?S.selId:S.scratch&&S.scratch.back; S.scratch=n.item; } if(live) goLive(n.item.id,n.idx); select(n.item.id); renderSg(); return true; }
+  function vsAdd(){ const n=vsNow(); if(!n) return; const it={id:uid(),type:'bible',title:n.item.title,ver:n.item.ver,slides:n.item.slides}; if(!n.v.v2){ it.slides=[n.item.slides[n.idx]]; it.title=it.slides[0].ref; } S.playlist.items.push(it); savePl(); renderPlaylist(); toast('Aggiunto alla scaletta'); }
   function sgNow(){
     const v=Sg.v; if(!v||!v.on||!v.song) return null;
     const song=songById(v.song.id); if(!song) return null;
@@ -3573,7 +3646,7 @@ function mountRegia(root){
     const n=sgNow();
     const vs=n?null:vsNow(); R.sg.hidden=!n&&!vs;
     if(vs){
-      const open=S.selId===vs.item.id&&S.selId==='__bibbia'&&S.scratch&&S.scratch.title===vs.item.title, s=vs.txt;
+      const open=S.selId===vs.item.id&&S.selId==='__bibbia'&&S.scratch&&(S.scratch.src||S.scratch.title)===(vs.item.src||vs.item.title), s=vs.txt;
       R.sg.replaceChildren(...[h('div',{class:'sg-ic','aria-hidden':'true',text:'✝'}),
         h('div',{class:'sg-txt'},
           h('div',{class:'sg-k',text:vs.v.via==='rif'&&vs.v.v===vs.v.v1?'Il pastore ha nominato':'Il pastore sta leggendo'}),

@@ -1,3 +1,7 @@
+**Togliere i versetti.** Il passo aperto dal suggeritore o dalla scheda Bibbia ora compare in cima alla scaletta, con il bordo tratteggiato: lo ritrovi anche dopo aver aperto un canto. «Togli tutti» (o la × nella scaletta) elimina il passo intero, «Tieni solo il …» lascia un versetto, la × su una slide toglie solo quella. Se un versetto è in onda chiede conferma. «Annulla» rimette le slide, ma non le rimanda in onda. Vale anche per i passi già messi in scaletta.
+
+**Dalla 0.19.0**
+
 **Confronto con ElevenLabs (facoltativo).** Nella scheda «Suggeritore Canti» si può inserire una chiave di ElevenLabs: il suo riconoscimento ascolta gli stessi canali in parallelo e annota canti e versetti che avrebbe proposto, con l'ora, in `dati/confronto`. In regia comandano sempre le proposte del computer. Se mancano internet o crediti si ferma solo il confronto. Mentre è acceso, l'audio di voci e pastore va ai server di ElevenLabs. Spento di serie.
 
 **Corretto:** la lettura seguita e la strofa in risalto a volte si fermavano con «bad allocation» nel registro. Ora il calcolo usa blocchi di memoria più piccoli e, se la memoria non basta, riprova da solo.
