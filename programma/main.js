@@ -514,7 +514,7 @@ function start(cfg) {
     fetch: u => net.fetch(u), calm: () => segui.calm(), note: k => { try { el.note('locale', k); } catch (e) {} } });
   /* ---------- ElevenLabs in parallelo, solo per confronto: la regia resta del motore locale ---------- */
   const el = eleven.create(Object.assign({ dataDir: cfg.dataDir, codeDir: cfg.codeDir, log: (...a) => alog(...a), call: (m, ms) => asioCall(m, ms),
-    encrypt: s => (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(s).toString('base64') : null), decrypt: s => safeStorage.decryptString(Buffer.from(s, 'base64')),
+    http: (u, x) => net.fetch(u, x), encrypt: s => (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(s).toString('base64') : null), decrypt: s => safeStorage.decryptString(Buffer.from(s, 'base64')),
     changed: () => { clearTimeout(el0.t); el0.t = setTimeout(() => { if (regia && !regia.isDestroyed()) regia.webContents.send('el:state', el.view()); }, 300); } }, sugg.shared));
   /* ---------- strofa in risalto: la regia dice che canto è in onda, qui si riconosce la strofa ---------- */
   const segui = strofa.create({ dataDir: cfg.dataDir, codeDir: cfg.codeDir, log: (...a) => alog(...a), call: (m, ms) => asioCall(m, ms), ear: sugg.ear,

@@ -8,9 +8,10 @@ const { Suggester } = require('./canti-match.js'), { LIBRI } = require('./verset
 const URL_ = 'wss://api.elevenlabs.io/v1/speech-to-text/realtime', MODEL = 'scribe_v3_live';
 const SEND = 500, WIN = 30, STEP = 5000, CAP_MIN = 170, QUIET = 10000;     // CAP_MIN: minuti di audio al giorno, per non finire i crediti per sbaglio
 const ERR = {
-  scribe_auth_error: 'La chiave non è valida o non ha il permesso «Speech to Text».', scribe_quota_exceeded_error: 'Crediti ElevenLabs finiti.',
-  scribe_unaccepted_terms_error: 'Accetta prima le condizioni d’uso sul sito di ElevenLabs.', scribe_invalid_request_error: 'ElevenLabs rifiuta la richiesta.'
+  auth: 'ElevenLabs non accetta la chiave. Controlla che sia attiva e che abbia il permesso «Speech to Text».', quota_exceeded: 'Crediti ElevenLabs finiti.',
+  unaccepted_terms: 'Accetta prima le condizioni d’uso sul sito di ElevenLabs.', invalid_request: 'ElevenLabs rifiuta la richiesta.'
 };
+const norm = c => String(c || '').replace(/^scribe_/, '').replace(/_error$/, '');     // «scribe_auth_error» nella documentazione, «auth_error» dal vivo
 
 /* testo degli ultimi secondi, da pezzi definitivi e provvisorio, ognuno con il suo tempo */
 class Nastro {
@@ -36,9 +37,24 @@ function create(o) {
   function note(motore, k) { if (!st.on) return; try { fs.mkdirSync(dir, { recursive: true }); fs.appendFile(path.join(dir, day() + '.jsonl'), JSON.stringify(Object.assign({ ora: new Date().toISOString(), motore: motore }, k)) + '\n', () => {}); } catch (e) {} }
   const clean = s => String(s || '').replace(/[\w-]{24,}/g, '…').slice(0, 300);
 
-  function open(k, on) {
-    const q = new URLSearchParams({ model_id: MODEL, audio_format: 'pcm_16000', language_code: 'it', commit_strategy: 'vad', vad_silence_threshold_secs: '1.2' });
-    const s = new WebSocket((process.env.PROIETTA_ELEVEN_URL || URL_) + '?' + q, { headers: { 'xi-api-key': k }, handshakeTimeout: 8000, perMessageDeflate: false });
+  /* seconda via d'accesso: un gettone usa e getta chiesto con la chiave. Se lo rifiutano, la risposta dice anche perché */
+  async function token(k) {
+    try {
+      const r = await o.http((process.env.PROIETTA_ELEVEN_API || 'https://api.elevenlabs.io') + '/v1/single-use-token/realtime_scribe', { method: 'POST', headers: { 'xi-api-key': k } });
+      const j = await r.json().catch(() => ({})); if (r.ok && j.token) return { token: j.token };
+      const d = j.detail || {}, c = String(d.status || d.code || r.status), m = clean(d.message || (typeof d === 'string' ? d : ''));
+      o.log('elevenlabs: gettone rifiutato,', r.status, c, m);
+      return { err: /missing_permission/.test(c + m) ? 'Alla chiave manca un permesso: ' + m + ' Modificala sul sito di ElevenLabs e attiva «Speech to Text».' : /invalid_api_key/.test(c) ? 'ElevenLabs dice che la chiave non è valida: creane una nuova e incollala di nuovo.' : 'ElevenLabs non accetta la chiave (' + c + '). ' + m };
+    } catch (e) { return { err: 'Non riesco a collegarmi: ' + clean(e.message), net: true }; }
+  }
+  const open = (k, on) => dial(k, null, Object.assign({}, on, { end: async (code, msg) => {
+    if (code !== 'auth') return on.end(code, msg);
+    const t = await token(k); if (!t.token) return on.end(t.net ? 'rete' : 'auth', t.err, t.err);
+    o.log('elevenlabs: accesso con gettone'); on.swap(dial(k, t.token, on));
+  } }));
+  function dial(k, tk, on) {
+    const q = new URLSearchParams({ model_id: MODEL, audio_format: 'pcm_16000', language_code: 'it', commit_strategy: 'vad', vad_silence_threshold_secs: '1.2' }); if (tk) q.set('token', tk);
+    const s = new WebSocket((process.env.PROIETTA_ELEVEN_URL || URL_) + '?' + q, { headers: tk ? {} : { 'xi-api-key': k }, handshakeTimeout: 8000, perMessageDeflate: false });
     let ended = false; const end = (code, msg) => { if (!ended) { ended = true; try { s.terminate(); } catch (e) {} on.end(code, msg); } };
     s.on('message', d => {
       let m; try { m = JSON.parse(String(d)); } catch (e) { return; } const t = m.message_type || '';
@@ -46,9 +62,9 @@ function create(o) {
       else if (t === 'partial_transcript') on.partial(String(m.text || ''));
       else if (t === 'committed_transcript') on.commit(String(m.text || ''));
       else if (/throttled|insufficient/.test(t)) o.log('elevenlabs: avviso', t);      // non grave: se chiudono loro, ci si ricollega
-      else if (/error/.test(t) || m.error) end(t || 'errore', clean(m.error || m.message || t));
+      else if (/error/.test(t) || m.error) end(norm(t) || 'errore', clean(m.error || m.message || t));
     });
-    s.on('unexpected-response', (rq, r) => end(r.statusCode === 401 || r.statusCode === 403 ? 'scribe_auth_error' : r.statusCode === 402 ? 'scribe_quota_exceeded_error' : 'http ' + r.statusCode, 'risposta ' + r.statusCode));
+    s.on('unexpected-response', (rq, r) => end(r.statusCode === 401 || r.statusCode === 403 ? 'auth' : r.statusCode === 402 ? 'quota_exceeded' : 'http ' + r.statusCode, 'risposta ' + r.statusCode));
     s.on('error', e => end('rete', clean(e.message))); s.on('close', (c, r) => end('chiuso ' + c, clean(r)));
     return s;
   }
@@ -58,14 +74,15 @@ function create(o) {
   function close() { const s = ws; ws = null; ready = false; pos = null; if (s) { s.removeAllListeners(); s.on('error', () => {}); try { s.close(); } catch (e) {} } }
   function connect() {
     const k = key(); if (!k) { stop = 'Inserisci la chiave di ElevenLabs.'; return; }
-    ready = false; const s = ws = open(k, {
+    ready = false; let s = ws = open(k, {
+      swap(n) { if (ws !== s) { try { n.terminate(); } catch (e) {} return; } s = ws = n; },
       ready() { if (ws !== s) return; ready = true; retry = 0; o.log('elevenlabs: collegato'); },
       partial(x) { if (ws === s && Date.now() > drop) tape.partial(x, Date.now() / 1000); },
       commit(x) { if (ws !== s) return; if (Date.now() < drop) { drop = 0; if (x) note('elevenlabs', { tipo: 'testo', parte: old, testo: x }); return; } tape.commit(x, Date.now() / 1000); if (x) note('elevenlabs', { tipo: 'testo', parte: slot, testo: x }); },
-      end(code, msg) {
+      end(code, msg, why) {
         if (ws !== s) return; ws = null; ready = false; pos = null; tape.commit(tape.part, Date.now() / 1000);
         o.log('elevenlabs: chiuso,', code, msg); note('elevenlabs', { tipo: 'errore', codice: code });
-        if (ERR[code]) stop = ERR[code]; else { retry++; nextTry = Date.now() + Math.min(60000, 2000 * Math.pow(2, retry)); }
+        if (ERR[code]) stop = why || ERR[code]; else { retry++; nextTry = Date.now() + Math.min(60000, 2000 * Math.pow(2, retry)); }
       }
     });
   }
@@ -140,10 +157,11 @@ function create(o) {
     set({ test: 'Provo…' }); stop = ''; nextTry = 0; let pcm = null; try { pcm = sample(); } catch (e) {}
     const r = await new Promise(res => {
       let txt = '', part = '', done = false; const fin = m => { if (!done) { done = true; clearTimeout(to); res(m); try { s.removeAllListeners(); s.on('error', () => {}); s.close(); } catch (e) {} } }, to = setTimeout(() => fin(txt || part ? 'ok' : 'Nessuna risposta: controlla internet.'), 30000);
-      const s = open(k, {
+      let s = open(k, {
+        swap(n) { s = n; },
         ready() { if (!pcm) return fin('ok'); let i = 0; const iv = setInterval(() => { if (done) return clearInterval(iv); if (i >= pcm.length) { clearInterval(iv); s.send(chunk(null, true)); setTimeout(() => fin('ok'), 4000); return; } s.send(chunk(pcm.slice(i, i + 8000), false)); i += 8000; }, 150); },
         partial(x) { part = x; }, commit(x) { txt += ' ' + x; part = ''; },
-        end(code, msg) { fin(ERR[code] || (code === 'rete' ? 'Non riesco a collegarmi: ' + msg : 'ElevenLabs risponde: ' + code + ' ' + msg)); }
+        end(code, msg, why) { fin(why || ERR[code] || (code === 'rete' ? 'Non riesco a collegarmi: ' + msg : 'ElevenLabs risponde: ' + code + ' ' + msg)); }
       });
       test.get = () => (txt + ' ' + part).trim();
     });

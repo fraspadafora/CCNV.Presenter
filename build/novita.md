@@ -1,3 +1,7 @@
+**Corretto:** il collegamento a ElevenLabs. Se la chiave viene rifiutata, Proietta prova anche il secondo modo di accesso previsto da ElevenLabs e, se non basta, «Prova» spiega il motivo: chiave non valida, permesso mancante o altro.
+
+**Dalla 0.20.0**
+
 **Togliere i versetti.** Il passo aperto dal suggeritore o dalla scheda Bibbia ora compare in cima alla scaletta, con il bordo tratteggiato: lo ritrovi anche dopo aver aperto un canto. «Togli tutti» (o la × nella scaletta) elimina il passo intero, «Tieni solo il …» lascia un versetto, la × su una slide toglie solo quella. Se un versetto è in onda chiede conferma. «Annulla» rimette le slide, ma non le rimanda in onda. Vale anche per i passi già messi in scaletta.
 
 **Dalla 0.19.0**
