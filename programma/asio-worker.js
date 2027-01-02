@@ -110,12 +110,13 @@ class Wav {                               // WAV mono 16 bit che resta leggibile
 }
 const inp = { n: 0, peak: null, sq: null, cnt: 0, clip: null, lastPost: 0 };
 /* suggeritore: gli ultimi 32 s a 16 kHz dei canali scelti (di norma le voci), un anello per canale */
-let sg = null;   // { chans:[{i, down, ring:Float32Array, w}] }
+let sg = null;   // { rate, chans:[{i, slot, down, ring:Float32Array, w}] }; slot: 'voci' (canti) o 'pastore' (versetti)
 const SG_LEN = OUT_RATE * 32;
-function sgSet(chans) {
+function sgSet(chans, past) {
   const I = inInfo();
-  if (!I || !Array.isArray(chans) || !chans.length) { sg = null; return { ok: true, on: false }; }
-  sg = { rate: I.rate, chans: chans.filter(i => i >= 0 && i < I.inN).map(i => ({ i: i, down: new Down(I.rate), ring: new Float32Array(SG_LEN), w: 0 })) };
+  chans = (Array.isArray(chans) ? chans : []).map(i => ({ i: i, slot: 'voci' })).concat((Array.isArray(past) ? past : []).map(i => ({ i: i, slot: 'pastore' })));
+  if (!I || !chans.length) { sg = null; return { ok: true, on: false }; }
+  sg = { rate: I.rate, chans: chans.filter(c => c.i >= 0 && c.i < I.inN).map(c => ({ i: c.i, slot: c.slot, down: new Down(I.rate), ring: new Float32Array(SG_LEN), w: 0 })) };
   if (!sg.chans.length) sg = null;
   return { ok: true, on: !!sg };
 }
@@ -127,11 +128,12 @@ function sgPush(f, frames, nch, base) {
   }
 }
 /* somma dei canali degli ultimi sec secondi, portata a un livello comodo per il riconoscimento */
-function sgGrab(sec) {
-  if (!sg) return { ok: false, err: 'nessun canale' };
+function sgGrab(sec, slot) {
+  const L = sg ? sg.chans.filter(c => c.slot === (slot || 'voci')) : [];
+  if (!L.length) return { ok: false, err: 'nessun canale' };
   const n = Math.min(SG_LEN, Math.round((sec || 30) * OUT_RATE)), out = new Float32Array(n);
   let have = n;
-  for (const ch of sg.chans) {
+  for (const ch of L) {
     have = Math.min(have, ch.w);
     for (let k = 0; k < n; k++) { const j = ch.w - n + k; if (j >= 0) out[k] += ch.ring[j % SG_LEN]; }
   }
@@ -514,8 +516,8 @@ parentPort.on('message', m => {
     }
   }
   else if (m.t === 'rec') r = m.on ? recStart(m) : recStop();
-  else if (m.t === 'sugg') r = sgSet(m.chans);
-  else if (m.t === 'sgrab') r = sgGrab(m.sec);
+  else if (m.t === 'sugg') r = sgSet(m.chans, m.past);
+  else if (m.t === 'sgrab') r = sgGrab(m.sec, m.slot);
   else if (m.t === 'dump') r = dumpFake(m.file || workerData.wav);
   else r = { ok: false, err: 'richiesta sconosciuta' };
   post(Object.assign({ id: m.id }, r));

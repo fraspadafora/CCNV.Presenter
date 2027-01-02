@@ -15,7 +15,7 @@ class Follower {
     this.isS = new Uint8Array(N); F.forEach(w => { this.isS[w] = 1; }); this.nS = F.length;
     this.end = Uint8Array.from({ length: N }, (_, j) => (j === N - 1 || K[j + 1] !== K[j] ? 2 : W[j + 1] !== W[j] ? 1 : 0));
     this.lst = Int32Array.from({ length: N }, (_, j) => F[W[j]]); this.bst = Int32Array.from({ length: N }, (_, j) => bs[K[j]]);
-    this.bnx = Int32Array.from({ length: N }, (_, j) => bs[has[(has.indexOf(K[j]) + 1) % has.length]]);
+    this.bnx = Int32Array.from({ length: N }, (_, j) => { const i = has.indexOf(K[j]) + 1; return i < has.length ? bs[has[i]] : this.o.fermo ? j : bs[has[0]]; });      // «fermo»: a fine lettura non si ricomincia da capo
     this.A = new Float64Array(R * N).fill(0.5 / (R * N)); this.X = 0.5; this.t = null; this.mv = 1; this.F = null; this.cur = null; this.last = 0;
   }
   step(A, X, mv) {

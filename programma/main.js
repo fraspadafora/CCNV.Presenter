@@ -572,6 +572,8 @@ function start(cfg) {
     return sugg.setOn(!!on);
   });
   ipcMain.handle('sg:boot', (e, v) => (isOurs(e.sender) ? sugg.setBoot(!!v) : null));
+  ipcMain.handle('sg:vers', (e, v) => (isOurs(e.sender) ? sugg.setVers(!!v) : null));
+  ipcMain.handle('sg:noverse', e => (isOurs(e.sender) ? sugg.rejectVerse() : null));
   ipcMain.handle('sg:reject', (e, id) => (isOurs(e.sender) ? sugg.reject(id) : null));
   ipcMain.handle('sg:scaletta', (e, ids) => { if (isOurs(e.sender)) sugg.scaletta(ids); return true; });
   ipcMain.handle('in:folder', (e, which) => {

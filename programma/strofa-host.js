@@ -24,7 +24,8 @@ function setSong(s) {
   if (!song) return;
   const c = S.canto(song.blocks, tk);
   if (c.nWords < 4) { song = null; return; }
-  fol = new Follower(c);
+  // un testo letto: si va avanti in ordine, quasi senza salti, e fra una frase e l'altra resta acceso (prove su nove letture, culti di novembre e dicembre)
+  fol = new Follower(c, song.letto ? { salto: 0.05, rip: 0.03, alt: 0.05, on: 0.5, off: 0.3, hold: 2.5, fermo: true, lead: 0.5 } : null);
 }
 async function hear(m) {
   const t0 = Date.now(), f = fol, pcm = m.pcm, x = new Float32Array(pcm.length);
@@ -41,7 +42,7 @@ async function hear(m) {
         in_n_layer_self_k_cache: new ort.Tensor('float32', z, [L, B, n, D]), in_n_layer_self_v_cache: new ort.Tensor('float32', z, [L, B, n, D]), n_layer_cross_k: ck, n_layer_cross_v: cv, offset: new ort.Tensor('int64', new BigInt64Array(1), [1]) });
       return o.lp.data;
     };
-    const p = await S.punteggi(f.c, run, {});
+    const p = await S.punteggi(f.c, run, { ntok: song && song.letto ? 26 : 22 });
     if (fol === f) f.heard(p, m.at);
   }
   post({ t: 'fatto', ms: Date.now() - t0 });

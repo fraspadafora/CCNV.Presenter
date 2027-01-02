@@ -2,8 +2,8 @@
 /* Suggeritore dei canti: ascolta le voci da Dante, le trascrive con whisper.cpp (modello base, sul computer,
    senza internet durante il culto) e propone il canto della libreria che si sta cantando.
    Non manda mai niente in onda: la regia sceglie sempre la slide. Si accende e si spegne in Strumenti → Suggeritore Canti. */
-const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), { spawn } = require('child_process');
-const { Library, Suggester } = require('./canti-match.js');
+const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), { spawn } = require('child_process'), { Worker } = require('worker_threads');
+const { Library, Suggester } = require('./canti-match.js'), { LIBRI } = require('./versetti-match.js');
 
 const MODEL = { name: 'ggml-base-q5_1.bin', size: 59707625, sha256: '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898',
   url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin' };
@@ -14,7 +14,8 @@ function create(o) {
   let cfg = { on: false }; try { cfg = Object.assign(cfg, JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (e) {}
   // atBoot: acceso all'avvio di Proietta (scelta nella scheda); i file di prima avevano solo «on», che valeva come ultimo stato
   if (typeof cfg.atBoot !== 'boolean') cfg.atBoot = !!cfg.on;
-  const st = { on: !!cfg.atBoot, atBoot: !!cfg.atBoot, status: 'spento', msg: '', progress: 0, song: null, feed: '', last: null };
+  if (typeof cfg.vers !== 'boolean') cfg.vers = true;       // propone anche i versetti, durante la predica
+  const st = { on: !!cfg.atBoot, atBoot: !!cfg.atBoot, status: 'spento', msg: '', progress: 0, song: null, feed: '', last: null, vers: cfg.vers, verse: null };
   let ms = { n: 0, tot: 0, max: 0, slow: 0 };        // tempi di calcolo, per la riga «carico» del registro
   const lv = [];                       // livelli degli ultimi 10 s: [ms, rms per canale]
   let sug = new Suggester(null), libM = 0, timer = null, busy = false, prep = null, feedKey = '', scal = [], need = false, lastRun = 0;   // need: l'ascolto serve anche alla strofa in risalto
@@ -23,7 +24,7 @@ function create(o) {
   const modelPath = () => process.env.PROIETTA_WHISPER_MODEL || path.join(dir, MODEL.name);
   const view = () => Object.assign({}, st);
   function set(k) { Object.assign(st, k); o.send(view()); }
-  function save() { try { fs.writeFileSync(file, JSON.stringify({ atBoot: st.atBoot }, null, 2)); } catch (e) {} }
+  function save() { try { fs.writeFileSync(file, JSON.stringify({ atBoot: st.atBoot, vers: st.vers }, null, 2)); } catch (e) {} }
 
   /* ---------- il modello: dalla cartella Download se c'è già, altrimenti da internet (una volta sola) ---------- */
   function sha(f) { return new Promise((res, rej) => { const h = crypto.createHash('sha256'); fs.createReadStream(f).on('data', d => h.update(d)).on('end', () => res(h.digest('hex'))).on('error', rej); }); }
@@ -61,18 +62,43 @@ function create(o) {
     try { const m = fs.statSync(f).mtimeMs; if (m === libM && sug.lib) return; libM = m; sug.setLibrary(new Library(JSON.parse(fs.readFileSync(f, 'utf8')))); } catch (e) { if (!sug.lib) sug.setLibrary(new Library([])); }
   }
 
+  /* ---------- versetti: la ricerca sta in un thread a parte (versetti-worker.js) ---------- */
+  let vw = null, vFile = '', vSeq = 0; const vWait = new Map();
+  function vAsk(m) { return new Promise(res => { if (!vw) return res({}); const id = ++vSeq; vWait.set(id, res); setTimeout(() => { if (vWait.delete(id)) res({}); }, 15000); vw.postMessage(Object.assign({ id: id }, m)); }); }
+  async function vReady() {
+    // la versione della Bibbia scelta in regia, se il file c'è; altrimenti la Riveduta inclusa
+    let f = path.join(o.codeDir, 'web', 'bibbie', 'riveduta.json');
+    try { const id = JSON.parse(fs.readFileSync(path.join(o.dataDir, 'archivio', 'bibCur.json'), 'utf8')), g = path.join(o.dataDir, 'bibbie', String(id).replace(/[^\w-]/g, '') + '.json'); if (id !== 'riveduta' && fs.statSync(g).size > 2e6) f = g; } catch (e) {}
+    if (vw && vFile === f) return true;
+    if (!vw) {
+      const ids = JSON.parse(fs.readFileSync(path.join(o.codeDir, 'web', 'bibbie', 'riveduta.json'), 'utf8')).libri.map(x => x[0]), w = vw = new Worker(path.join(o.codeDir, 'versetti-worker.js'), { workerData: { ids: ids } });
+      w.on('message', r => { const q = vWait.get(r.id); if (q) { vWait.delete(r.id); q(r); } });
+      w.on('error', e => { o.log('versetti: errore', String(e.message || e)); if (vw === w) { vw = null; vFile = ''; } });
+    }
+    const r = await vAsk({ t: 'bibbia', file: f }); if (!r.n) { o.log('versetti: non leggo la Bibbia', path.basename(f), r.err || ''); return false; }
+    vFile = f; o.log('versetti:', path.basename(f), r.n, 'versetti, pronti in', r.ms, 'ms'); return true;
+  }
+  async function verses(text) {
+    if (!await vReady()) return;
+    const r = await vAsk({ t: 'testo', text: text, at: Date.now() / 1000 }); if (r.err) { o.log('versetti: errore', r.err); return; }
+    const c = r.cur ? Object.assign({ name: LIBRI[r.cur.b][0], id: [r.cur.b, r.cur.c, r.cur.v1, r.cur.v2].join('.') }, r.cur) : null;
+    if (r.ch) o.log('versetti:', c ? c.name + ' ' + c.c + (c.v1 ? ':' + c.v1 + (c.v2 ? '-' + c.v2 : '') : '') + (c.v && c.v !== c.v1 ? ' (legge il ' + c.v + ')' : '') + (c.via === 'rif' ? ', detto' : ', citato') : 'fine');
+    st.verse = c;
+  }
+
   /* ---------- quali canali ascoltare: le voci; se non ce ne sono, il mix dello streaming ---------- */
   function feed() {
     const I = o.input();
-    if (!I.open) return { chans: [], label: '' };
+    if (!I.open) return { chans: [], past: [], label: '' };
+    const di = r => I.ch.map((c, i) => (c.role === r ? i : -1)).filter(i => i >= 0 && i < I.inN), past = di('pastore').length ? di('pastore') : di('mix');
     let ch = I.ch.map((c, i) => (c.role === 'voce' ? i : -1)).filter(i => i >= 0 && i < I.inN), what = 'voci';
     if (!ch.length) { ch = I.ch.map((c, i) => (c.role === 'mix' ? i : -1)).filter(i => i >= 0 && i < I.inN); what = 'mix'; }
-    return { chans: ch, label: ch.length ? (what === 'voci' ? 'Ascolta le voci: ' : 'Nessun canale «voce»: ascolta il mix: ') + ch.map(i => I.ch[i].label).join(', ') : '' };
+    return { chans: ch, past: past, label: ch.length ? (what === 'voci' ? 'Ascolta le voci: ' : 'Nessun canale «voce»: ascolta il mix: ') + ch.map(i => I.ch[i].label).join(', ') : '' };
   }
   async function syncFeed() {
-    const f = st.on || need ? feed() : { chans: [], label: '' }, key = f.chans.join(',');
+    const f = st.on || need ? feed() : { chans: [], past: [], label: '' }, key = f.chans.join(',') + '|' + f.past.join(',');
     if (key === feedKey) return f;
-    feedKey = key; await o.call({ t: 'sugg', chans: f.chans }); st.feed = f.label;
+    feedKey = key; await o.call({ t: 'sugg', chans: f.chans, past: f.past }); st.feed = f.label;
     return f;
   }
 
@@ -118,31 +144,43 @@ function create(o) {
       p.on('close', code => end(code === 0 ? { ok: true, text: out.replace(/\s+/g, ' ').trim() } : { ok: false, err: 'uscito con codice ' + code + ' ' + err.split('\n').filter(Boolean).slice(-2).join(' ') }));
     });
   }
+  async function listen(g) {
+    const wf = path.join(os.tmpdir(), 'proietta-suggeritore.wav');
+    fs.writeFileSync(wf, wav16(g.pcm instanceof Int16Array ? g.pcm : new Int16Array(g.pcm)));
+    const t0 = lastRun = Date.now(), r = await whisper(wf), took = Date.now() - t0;
+    ms.n++; ms.tot += took; ms.max = Math.max(ms.max, took); if (r.err === 'troppo lento') ms.slow++;
+    return Object.assign(r, { took: took });
+  }
   async function tick() {
     if (!st.on || busy || prep) return;
-    if (o.calm && o.calm() && Date.now() - lastRun < CALM) return;      // la strofa in onda è già riconosciuta: il canto è quello, basta controllare ogni tanto
+    const calm = o.calm ? o.calm() : 0; if (calm && Date.now() - lastRun < (calm === 'letto' ? 10000 : CALM)) return;      // la strofa in onda è già riconosciuta: il canto è quello, basta controllare ogni tanto
     busy = true;
     try {
       const I = o.input();
       if (!I.open) { if (st.status !== 'senza-ingresso') set({ status: 'senza-ingresso', msg: 'L’ingresso da Dante è spento: il suggeritore riparte quando arriva l’audio.' }); return; }
       const f = await syncFeed();
-      if (!f.chans.length) { set({ status: 'senza-ingresso', msg: 'Dai il ruolo «voce» (o «mix») ad almeno un canale.' }); return; }
+      if (!f.chans.length && !f.past.length) { set({ status: 'senza-ingresso', msg: 'Dai il ruolo «voce» (o «mix») ad almeno un canale.' }); return; }
       const mo = moment();
       if (mo !== 'ascolto') {
         const ie = sug.idle(Date.now() / 1000);
         ie.forEach(e => o.log('suggeritore:', e.k, e.song.title, '(pausa)'));
-        if (st.status !== mo || ie.length) set({ status: mo, msg: mo === 'predica' ? 'In pausa: parla il pastore.' : 'In pausa: non arriva voce.', song: sug.cur ? Object.assign({}, sug.cur) : null });
+        const V = st.vers && mo === 'predica' && f.past.length;
+        if (st.status !== mo || ie.length) set({ status: mo, msg: V ? 'Parla il pastore: cerco i versetti.' : mo === 'predica' ? 'In pausa: parla il pastore.' : 'In pausa: non arriva voce.', song: sug.cur ? Object.assign({}, sug.cur) : null });
+        if (V) {
+          const g = await o.call({ t: 'sgrab', sec: WIN, slot: 'pastore' }, 5000); if (!g.ok || !g.pcm || g.seconds < 5) return;
+          const r = await listen(g); if (!st.on || !r.ok) return;
+          await verses(r.text); st.last = { ms: r.took, text: r.text.slice(-200), at: Date.now() }; o.send(view());
+        }
         return;
       }
       const g = await o.call({ t: 'sgrab', sec: WIN }, 5000);
       if (!g.ok || !g.pcm || g.seconds < 8) { set({ status: 'ascolto', msg: 'Sto raccogliendo l’audio…' }); return; }
       loadLib();
-      const wf = path.join(os.tmpdir(), 'proietta-suggeritore.wav');
-      fs.writeFileSync(wf, wav16(g.pcm instanceof Int16Array ? g.pcm : new Int16Array(g.pcm)));
-      const t0 = lastRun = Date.now(), r = await whisper(wf), took = Date.now() - t0;
-      ms.n++; ms.tot += took; ms.max = Math.max(ms.max, took); if (r.err === 'troppo lento') ms.slow++;
+      const r = await listen(g), took = r.took;
       if (!st.on) return;      // spento mentre calcolava: il risultato non serve più
       if (!r.ok) { o.log('suggeritore: whisper', r.err); set({ status: 'errore', msg: 'Il riconoscimento non riesce: ' + r.err }); return; }
+      // senza canali «voce» predica e canti arrivano insieme dal mix: si cercano anche i versetti
+      if (st.vers && !I.ch.slice(0, I.inN).some(c => c && c.role === 'voce')) await verses(r.text);
       const ev = sug.step(r.text, Date.now() / 1000);
       ev.forEach(e => o.log('suggeritore:', e.k, e.song.title, e.song.sec || ''));
       st.last = { ms: took, text: r.text.slice(0, 200), at: Date.now() };
@@ -163,13 +201,16 @@ function create(o) {
     if (timer) { clearInterval(timer); timer = null; }
     sug.clear();
     if (!need) { feedKey = ''; lv.length = 0; try { await o.call({ t: 'sugg', chans: [] }); } catch (e) {} }
-    set({ status: 'spento', msg: '', song: null, feed: '' });
+    if (vw) { const w = vw; vw = null; vFile = ''; w.terminate(); }
+    set({ status: 'spento', msg: '', song: null, verse: null, feed: '' });
   }
 
   return {
     view: view,
     setBoot(v) { st.atBoot = !!v; save(); o.log('suggeritore all\'avvio:', st.atBoot ? 'acceso' : 'spento'); o.send(view()); return view(); },
     async setOn(on) { st.on = !!on; o.log('suggeritore', st.on ? 'acceso' : 'spento'); if (st.on) await start(); else await stop(); return view(); },
+    setVers(v) { st.vers = !!v; save(); o.log('versetti:', st.vers ? 'accesi' : 'spenti'); if (!st.vers) { st.verse = null; vAsk({ t: 'via' }); } o.send(view()); return view(); },
+    rejectVerse() { vAsk({ t: 'no', at: Date.now() / 1000 }); set({ verse: null }); return view(); },
     reject(id) { sug.rejectSong(String(id), Date.now() / 1000); set({ song: null }); return view(); },
     scaletta(ids) { scal = Array.isArray(ids) ? ids.map(String).slice(0, 200) : []; sug.setScaletta(scal); },
     levels: levels,

@@ -1,3 +1,11 @@
+**Versetti riconosciuti durante la predica.** Con il suggeritore acceso, quando parla il pastore Proietta riconosce i versetti che nomina («Giovanni 3, versetto 16») o che legge, e li propone in cima alle slide. «Manda in onda» li proietta, «Apri» (tasto S) li prepara senza mandarli in onda, «In scaletta» li tiene per dopo. Niente va in onda da solo. Si spegne dalla scheda «Suggeritore Canti».
+
+**Segui la lettura.** Quando un passo è in onda, la frase che si sta leggendo resta piena e il resto si attenua, in regia e in sala, come per le strofe. Sotto il monitor c'è scritto quale versetto si sta leggendo e quando premere Avanti. Se non è sicuro, il testo resta intero. Usa lo stesso pulsante di «Strofa in risalto».
+
+Serve il ruolo «pastore» (o «mix») su almeno un canale.
+
+**Dalla 0.17.0**
+
 **Playlist di audio e video (nuovo)**
 - Nella nuova scheda Playlist, accanto ad Audio, si preparano elenchi di brani, video e video di YouTube: si cercano in libreria o si aggiungono come file, e si riordinano.
 - «Aggiungi tutta alla scaletta» li mette in fondo alla scaletta nell'ordine scelto, sotto un'intestazione con il nome della playlist.

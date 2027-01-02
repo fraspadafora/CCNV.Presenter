@@ -60,6 +60,9 @@ button{cursor:pointer}
 .st-lines .st-blk{transition:opacity 2.4s ease-in-out}
 .st-lines.hl .st-blk{opacity:var(--hl-rest,.55);transition-duration:1.6s}
 .st-lines.hl .st-blk.hl-on{opacity:1}
+.st-fr{transition:opacity 1.6s ease-in-out}
+.st-lines.hl .st-fr{opacity:var(--hl-rest,.55);transition-duration:.9s}
+.st-lines.hl .st-fr.hl-on{opacity:1}
 .sfbar{display:flex;align-items:center;gap:8px;min-height:30px}
 .sfbar .btn{flex:none}
 .sfbar .note{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1058,17 +1061,30 @@ const Sf={el:window.proietta&&window.proietta.sfState&&BOOT.local&&!IS_NDI&&!IS_
 function sfSync(){
   const o=S.out, it=S.live.itemId?itemById(S.live.itemId):null, sg=it&&it.type==='song'?songById(it.songId):null;
   const ok=!!(sg&&catOf(sg)===CAT_SONGS&&o.text&&o.text.blocks&&o.text.blocks.length>1&&o.textOn&&!o.black&&!o.media);
+  /* versetti: si segue la lettura di tutto il passo, non della sola slide, così si sa anche quando il pastore è passato alla slide dopo */
+  const bib=!ok&&it&&it.type==='bible'&&o.text&&o.text.parts&&o.textOn&&!o.black&&!o.media;
+  if(bib){
+    const a=Math.max(0,Math.floor(S.live.idx/6)*6-1), sl=it.slides.slice(a,a+12), kb='B\n'+it.title+'\n'+it.ver+'\n'+(it.slides.length>12?a:0)+'\n'+it.slides.length;
+    if(kb!==Sf.key){
+      const map=[]; sl.forEach((x,si)=>{ let j=0; x.parts.forEach(p=>frasi(p.t).forEach(f=>map.push({s:a+si,i:j++,n:p.n,t:f.trim()}))); });
+      Sf.key=kb; Sf.n++; Sf.at=null; o.hl=null; Sf.song={id:String(Sf.n)+'·bibbia',map:map};
+      if(Sf.el) Sf.el.sfSong({key:Sf.song.id,title:it.title,letto:true,blocks:map.map(x=>x.t)}).catch(()=>{}); if(UI.strofa) setTimeout(UI.strofa,0);
+    }else{ o.hl=Sf.at&&Sf.at.s===S.live.idx?Sf.at.i:null; if(Sf.at&&UI.strofa) setTimeout(UI.strofa,0); }   // stesso passo, altra slide: la frase è già nota
+    return;
+  }
   const k=ok?sg.id+'\n'+o.text.blocks.join('\n\n'):'';
   if(k!==Sf.key){ Sf.key=k; Sf.n++; o.hl=null; Sf.song=ok?{id:String(Sf.n)+'·'+sg.id,sg:sg}:null;
     if(Sf.el) Sf.el.sfSong(ok?{key:Sf.song.id,title:sg.title,blocks:o.text.blocks}:null).catch(()=>{}); if(UI.strofa) setTimeout(UI.strofa,0); }
 }
 function sfIn(v){
-  Sf.v=v; const h=v&&v.on&&Sf.song&&v.key===Sf.song.id&&v.blk!=null?v.blk:null;
+  Sf.v=v; let h=v&&v.on&&Sf.song&&v.key===Sf.song.id&&v.blk!=null?v.blk:null;
+  Sf.at=null; if(h!=null&&Sf.song.map){ const q=Sf.song.map[h]; Sf.at=q||null; h=q&&q.s===S.live.idx?q.i:null; }
   if((S.out.hl==null?null:S.out.hl)!==h){ S.out.hl=h; pushOut(); }
   if(UI.strofa) UI.strofa();
 }
 /* il nome della strofa: l'etichetta della sezione, se i blocchi corrispondono alle sezioni, altrimenti il primo verso */
 function sfName(i){
+  if(Sf.song&&Sf.song.map) return Sf.at?'Versetto '+Sf.at.n:'';
   const t=S.out.text, sg=Sf.song&&Sf.song.sg; if(i==null||!t||!t.blocks) return '';
   if(sg&&sg.sections.length===t.blocks.length&&sg.sections[i]) return sg.sections[i].label;
   return '«'+String(t.blocks[i]||'').split('\n')[0]+'»';
@@ -1196,6 +1212,14 @@ function bgRun(el,out){
   else el._bgT=setTimeout(()=>{ if(el._bgHid) el.children[0].querySelectorAll('video').forEach(v=>v.pause()); },450);   // finita la dissolvenza
   function play(){ el.children[0].querySelectorAll('video').forEach(v=>{ if(v.paused&&!v.classList.contains('leaving')){ const p=v.play(); if(p&&p.catch) p.catch(()=>{}); } }); }
 }
+/* le frasi di un versetto, tagliate alla punteggiatura: pezzi di almeno 5 parole, per seguire la lettura */
+function frasi(t){
+  const o=[]; let b=''; const n=s=>s.trim().split(/\s+/).length;
+  (String(t).match(/[^,;:.!?]+[,;:.!?»”’"]*\s*|[,;:.!?]+\s*/g)||[String(t)]).forEach(p=>{ b+=p; if(n(b)>=5){ o.push(b); b=''; } });
+  if(b){ if(o.length) o[o.length-1]+=b; else o.push(b); }
+  return o;
+}
+const nFrasi=t=>t.parts.reduce((a,p)=>a+frasi(p.t).length,0);
 function makeText(t){
   const lines=h('div',{class:'st-lines'});
   if(t.blocks){
@@ -1209,7 +1233,8 @@ function makeText(t){
   }else if(t.parts){
     t.parts.forEach((p,i)=>{
       if(t.parts.length>1) lines.append(h('span',{class:'st-vn',text:String(p.n)}));
-      lines.append(document.createTextNode(p.t+(i<t.parts.length-1?' ':'')));
+      frasi(p.t).forEach(f=>lines.append(h('span',{class:'st-fr',text:f})));
+      if(i<t.parts.length-1) lines.append(document.createTextNode(' '));
     });
   }else lines.textContent=t.lines;
   return h('div',{class:'st-box'+(t.parts?' bib':'')},h('div',{class:'st-inner'},lines,t.ref?h('div',{class:'st-ref',text:t.ref}):null));
@@ -1329,10 +1354,10 @@ function paintStage(el,out,o){
   const tk=t?JSON.stringify([t.lines,t.parts,t.ref,t.cols]):'';
   if(el._tx!==tk){ el._tx=tk; swapLayer(el.children[2],t?makeText(t):null,o.anim); }
   /* strofa in risalto: le altre si abbassano appena; senza una strofa sicura si vede tutto il canto come sempre. Il testo non si sposta mai */
-  const hb=t&&t.blocks&&out.hl!=null&&out.hl<t.blocks.length?out.hl:-1;
+  const hb=t&&(t.blocks||t.parts)&&out.hl!=null&&out.hl<(t.blocks?t.blocks.length:nFrasi(t))?out.hl:-1;
   if(el._hl!==hb||(hb>=0&&el._hlTx!==tk)){
     el._hl=hb; el._hlTx=tk; const ln=el.children[2].querySelector('.st-box:not(.leaving) .st-lines');
-    if(ln){ ln.classList.toggle('hl',hb>=0); if(hb>=0) Array.prototype.forEach.call(ln.children,(p,i)=>p.classList.toggle('hl-on',i===hb)); }
+    if(ln){ ln.classList.toggle('hl',hb>=0); if(hb>=0) Array.prototype.forEach.call(t.blocks?ln.children:ln.querySelectorAll('.st-fr'),(p,i)=>p.classList.toggle('hl-on',i===hb)); }
   }
   const lg=(!el.classList.contains('key')&&out.logo&&out.logo.url)?out.logo:null, lh=el.children[3];
   const lk=lg?[lg.url,lg.pos,lg.size,lg.margin,lg.opacity].join('|'):'';
@@ -2498,7 +2523,7 @@ function mountRegia(root){
     onclick:()=>{ S.ui.mute=!S.ui.mute; volRow(); outVolChanged(); }});
   R.volRow=h('div',{class:'volrow'},h('label',{class:'lab',for:'out-vol',text:'Volume'}),R.vol,R.volPct,R.mute);
   volRow();
-  R.sfBtn=h('button',{class:'btn btn--sm',type:'button',id:'sf-on',title:'Con il testo intero di un canto in onda, mette in risalto sugli schermi la strofa che si sta cantando',onclick:()=>{
+  R.sfBtn=h('button',{class:'btn btn--sm',type:'button',id:'sf-on',title:'Con il testo intero di un canto in onda, mette in risalto sugli schermi la strofa che si sta cantando o la frase del versetto che si sta leggendo',onclick:()=>{
     const v=Sf.v; if(!Sf.el||!v) return; R.sfBtn.disabled=true;
     Sf.el.sfSet(!v.on).then(q=>{ if(q) sfIn(q); }).catch(()=>{}).then(()=>{ R.sfBtn.disabled=false; });
   }});
@@ -2507,7 +2532,7 @@ function mountRegia(root){
   UI.strofa=()=>{
     const v=Sf.v, show=!!(Sf.el&&v&&v.status!=='non-disponibile'&&Sf.song);
     R.sf.hidden=!show; renderSfPanel(); if(!show) return;
-    R.sfBtn.setAttribute('aria-pressed',String(!!v.on)); R.sfBtn.classList.toggle('btn--cue',!!v.on); R.sfBtn.textContent='Strofa in risalto';
+    R.sfBtn.setAttribute('aria-pressed',String(!!v.on)); R.sfBtn.classList.toggle('btn--cue',!!v.on); R.sfBtn.textContent=Sf.song&&Sf.song.map?'Segui la lettura':'Strofa in risalto';
     const hl=S.out.hl; R.sfTxt.classList.toggle('is-on',!!v.on&&hl!=null);
     const m=sfState(); R.sfTxt.textContent=m; R.sfTxt.title=m;
   };
@@ -3499,6 +3524,27 @@ function mountRegia(root){
     const ids=S.playlist.items.filter(i=>i.type==='song').map(i=>i.songId), k=ids.join(',');
     if(k!==Sg.scal){ Sg.scal=k; Sg.el.sgScaletta(ids).catch(()=>{}); }
   }
+  /* versetto riconosciuto durante la predica: niente se è già in onda o già aperto */
+  function vsNow(){
+    const v=Sg.v&&Sg.v.on&&Sg.v.verse; if(!v) return null;
+    const b=S.bib; if(b.status!=='ready'||b.loaded!==b.cur){ if(b.status!=='loading'&&!vsNow.t){ vsNow.t=setTimeout(()=>{ vsNow.t=0; },5000); loadBible().then(renderSg,()=>{}); } return null; }
+    const n=b.data.get(LIBRI[v.b].id,v.c); if(!n) return null;
+    const at=v.v||v.v1||1, v1=v.v1||1; if(v1>n.length) return null;
+    const li=S.live.itemId?itemById(S.live.itemId):null, cap=(LIBRI[v.b].id==='Ps'?'Salmo':LIBRI[v.b].name)+' '+v.c+':';
+    let giu=-1;
+    if(li&&li.type==='bible'&&S.out.textOn){
+      giu=li.slides.findIndex(x=>x.ref.indexOf(cap)===0&&x.parts.some(p=>p.n===at));
+      if(giu>=0&&(giu===S.live.idx||Sf.at||(!v.v2&&!v.v1))) return null;      // già in onda, o lo dice già la riga sotto il monitor
+    }
+    // passo annunciato con la fine («dal 4 al 7»): quei versetti. Altrimenti un versetto per slide da lì in poi, così si va avanti con la lettura
+    if(giu>=0) return {v:v,item:li,idx:giu,ref:cap+at,txt:n[at-1]||'',cap:false,giu:true};
+    const from=v.v&&(v.v<v1||v.v>(v.v2||v1))?v.v:v1, end=v.v2&&from<=v.v2?v.v2:Math.min(n.length,from+19);
+    const pas=passage({b:v.b,c:v.c,v1:from,v2:end}); if(!pas) return null;
+    const sl=passageSlides(pas,v.v2&&from<=v.v2?b.per:1), idx=Math.max(0,sl.findIndex(x=>x.parts.some(p=>p.n===at)));
+    return {v:v,item:{id:'__bibbia',type:'bible',title:pas.title,ver:b.data.name,slides:sl},idx:idx,ref:v.v1?cap+(v.v2&&from===v1?v1+'-'+v.v2:at):cap.slice(0,-1),txt:n[at-1]||'',cap:!v.v1};
+  }
+  function vsGo(live){ const n=vsNow(); if(!n) return false; if(!n.giu) S.scratch=n.item; if(live) goLive(n.item.id,n.idx); select(n.item.id); renderSg(); return true; }
+  function vsAdd(){ const n=vsNow(); if(!n) return; const it=Object.assign({},n.item,{id:uid()}); if(!n.v.v2){ it.slides=[n.item.slides[n.idx]]; it.title=it.slides[0].ref; } S.playlist.items.push(it); savePl(); renderPlaylist(); toast('Aggiunto alla scaletta'); }
   function sgNow(){
     const v=Sg.v; if(!v||!v.on||!v.song) return null;
     const song=songById(v.song.id); if(!song) return null;
@@ -3508,7 +3554,7 @@ function mountRegia(root){
     return {song:song,pl:pl,ord:pl?songs.indexOf(pl)+1:0,sec:v.song.sec,since:v.song.since};
   }
   function sgGo(){
-    const n=sgNow(); if(!n) return false;
+    const n=sgNow(); if(!n) return vsGo(false);
     if(n.pl) select(n.pl.id); else addSong(n.song.id);
     return true;
   }
@@ -3525,7 +3571,19 @@ function mountRegia(root){
       else if(!on&&tag) tag.remove();
     });
     const n=sgNow();
-    R.sg.hidden=!n;
+    const vs=n?null:vsNow(); R.sg.hidden=!n&&!vs;
+    if(vs){
+      const open=S.selId===vs.item.id&&S.selId==='__bibbia'&&S.scratch&&S.scratch.title===vs.item.title, s=vs.txt;
+      R.sg.replaceChildren(...[h('div',{class:'sg-ic','aria-hidden':'true',text:'✝'}),
+        h('div',{class:'sg-txt'},
+          h('div',{class:'sg-k',text:vs.v.via==='rif'&&vs.v.v===vs.v.v1?'Il pastore ha nominato':'Il pastore sta leggendo'}),
+          h('div',{class:'sg-n',text:vs.ref}),
+          h('div',{class:'sg-s',text:vs.cap?'Aspetto il versetto. Con «Apri» scegli tu.':'«'+(s.length>90?s.slice(0,88).replace(/\s+\S*$/,'')+'…':s)+'»'})),
+        vs.cap?null:h('button',{class:'sg-go',type:'button',id:'vs-live',onclick:()=>vsGo(true)},'Manda in onda'),
+        open?null:h('button',{class:'sg-no',type:'button',id:'vs-open',onclick:()=>vsGo(false)},'Apri (S)'),
+        vs.cap?null:h('button',{class:'sg-no',type:'button',id:'vs-add',onclick:vsAdd},'In scaletta'),
+        h('button',{class:'sg-no',type:'button',id:'vs-no',text:'Non è questo',onclick:()=>{ Sg.el.sgNoVerse().then(v=>{ if(v){ Sg.v=v; renderSg(); } }); }})].filter(Boolean));
+    }
     if(n){
       const secs=Math.max(0,Math.round(Date.now()/1000-n.since)), ago=secs<10?'':secs<60?secs+' secondi':Math.round(secs/60)+(secs<90?' minuto':' minuti');
       R.sg.replaceChildren(h('div',{class:'sg-ic','aria-hidden':'true',text:'♪'}),
@@ -3550,6 +3608,7 @@ function mountRegia(root){
   function sfState(){
     const v=Sf.v; if(!v||!v.on) return 'Spenta: testo intero';
     if(v.status==='scarico') return 'Scarico il modello… '+(v.progress||0)+'%';
+    if(Sf.at&&Sf.at.s!==S.live.idx) return 'Sta leggendo il versetto '+Sf.at.n+(Sf.at.s===S.live.idx+1?': premi Avanti':', in un’altra slide');
     if(v.status==='ascolto'&&S.out.hl!=null) return sfName(S.out.hl);
     return v.msg||(v.status==='ascolto'?'Ascolto: testo intero':'');
   }
@@ -3559,7 +3618,7 @@ function mountRegia(root){
     box.replaceChildren(h('h3',{class:'out-h',text:'Strofa in risalto'}));
     const v=Sf.v;
     if(!Sf.el||!v||v.status==='non-disponibile'){ box.append(h('p',{class:'note',text:'La strofa in risalto funziona con il programma installato su Windows.'})); return; }
-    box.append(h('p',{class:'note',text:'Quando è in onda il testo intero di un canto, ascolta le voci e mette in risalto, su tutti gli schermi, la strofa che si sta cantando: le altre si abbassano appena. Se non è sicuro si vede tutto il canto come sempre. Lavora sul computer, senza internet; la prima volta scarica il modello (circa 110 MB).'}));
+    box.append(h('p',{class:'note',text:'Quando è in onda il testo intero di un canto, ascolta le voci e mette in risalto, su tutti gli schermi, la strofa che si sta cantando: le altre si abbassano appena. Fa lo stesso con la frase del versetto che il pastore sta leggendo. Se non è sicuro si vede tutto il testo come sempre. Lavora sul computer, senza internet; la prima volta scarica il modello (circa 110 MB).'}));
     Sf.st=h('span',{class:v.status==='errore'?'err':'note',role:'status',id:'sf-st',text:sfState()});
     box.append(h('div',{class:'bar'},h('button',{class:'btn'+(v.on?' btn--cue':''),type:'button',id:'sf-panel-on','aria-pressed':String(!!v.on),text:v.on?'Strofa in risalto accesa':'Accendi la strofa in risalto',onclick:e=>{
       e.currentTarget.disabled=true; Sf.el.sfSet(!v.on).then(q=>{ if(q) sfIn(q); renderSfPanel(); }).catch(()=>renderSfPanel()); }}),Sf.st));
@@ -3584,6 +3643,9 @@ function mountRegia(root){
     box.append(h('label',{class:'chk'},h('input',{type:'checkbox',id:'sg-boot',checked:!!v.atBoot,onchange:e=>{
       Sg.el.sgBoot&&Sg.el.sgBoot(e.target.checked).then(r=>{ if(r){ Sg.v=r; renderSgPanel(); } });
     }}),h('span',{text:'Accendi il suggeritore all’avvio di Proietta'})));
+    box.append(h('label',{class:'chk'},h('input',{type:'checkbox',id:'sg-vers',checked:!!v.vers,onchange:e=>{
+      Sg.el.sgVers&&Sg.el.sgVers(e.target.checked).then(r=>{ if(r){ Sg.v=r; renderSg(); renderSgPanel(); } });
+    }}),h('span',{text:'Durante la predica proponi i versetti della Bibbia nominati o letti'})));
     if(v.on&&v.feed) box.append(h('p',{class:'note',text:v.feed+'. I ruoli si cambiano qui sopra, canale per canale.'}));
     if(v.on&&v.last) box.append(h('p',{class:'sg-heard',id:'sg-heard',text:'Ultimo ascolto ('+(v.last.ms/1000).toFixed(1).replace('.',',')+' s di calcolo): «'+(v.last.text||'—')+'»'}));
   }

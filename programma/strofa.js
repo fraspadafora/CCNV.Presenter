@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto');
 // il modello lo pubblica l'automazione dei pacchetti insieme a questa versione (build/modello_strofa.py); le versioni dopo usano lo stesso file
 const BASE = 'https://github.com/fraspadafora/CCNV.Presenter/releases/download/v0.16.0/';
 const MODEL = require('./strofa-modello.json');       // [{ name, size, sha256 }]
-const EVERY = 2000, WIN = 8;                          // ogni 2 s ascolta gli ultimi 8 s
+const EVERY = 2000, WIN = 8, WIN_L = 5;                          // ogni 2 s ascolta gli ultimi 8 s
 
 function create(o) {
   const dir = path.join(o.dataDir, 'strofa'), file = path.join(o.dataDir, 'strofa.json');
@@ -62,7 +62,7 @@ function create(o) {
     if (!song) return set({ status: 'pronto', msg: 'Si attiva quando è in onda il testo intero di un canto.', blk: null });
     if (!o.input().open) return set({ status: 'senza-ingresso', msg: 'L’ingresso da Dante è spento: accendilo in Strumenti → Suggeritore Canti.', blk: null });
     if (!ready) return set({ status: 'preparo', msg: 'Preparo il riconoscimento…' });
-    set({ status: 'ascolto', msg: mood === 'silenzio' ? 'Non arriva voce: testo intero.' : mood === 'predica' ? 'Parla il pastore: testo intero.' : '' });
+    set({ status: 'ascolto', msg: mood === 'silenzio' ? 'Non arriva voce: testo intero.' : mood === 'predica' && !song.letto ? 'Parla il pastore: testo intero.' : '' });
   }
   async function run() {
     if (!st.on || !possible()) return state();
@@ -86,10 +86,10 @@ function create(o) {
     last = busy = now; let sent = false;
     try {
       if (!o.input().open) { mood = ''; state(); return; }
-      const f = await o.ear.sync(); if (!f.chans.length) { set({ status: 'senza-ingresso', msg: 'Dai il ruolo «voce» (o «mix») ad almeno un canale.', blk: null }); return; }
+      const f = await o.ear.sync(), leg = song.letto; if (!(leg ? f.past : f.chans).length) { set({ status: 'senza-ingresso', msg: 'Dai il ruolo ' + (leg ? '«pastore»' : '«voce»') + ' (o «mix») ad almeno un canale.', blk: null }); return; }
       const mo = o.ear.moment(); if (mo !== mood) { mood = mo; state(); }
-      if (mo !== 'ascolto') { if (host) host.postMessage({ t: 'pausa' }); return; }
-      const g = await o.call({ t: 'sgrab', sec: WIN }, 3000);
+      if (leg ? mo === 'silenzio' : mo !== 'ascolto') { if (host) host.postMessage({ t: 'pausa' }); return; }
+      const g = await o.call({ t: 'sgrab', sec: leg ? WIN_L : WIN, slot: leg && (mo === 'predica' || !f.chans.length) ? 'pastore' : 'voci' }, 3000);
       if (!g.ok || !g.pcm || g.seconds < 3 || !host || !song) return;
       state();
       host.postMessage({ t: 'audio', pcm: g.pcm, peak: g.peak, at: Date.now() }); sent = true;
@@ -100,10 +100,10 @@ function create(o) {
     view: view,
     setOn(v) { st.on = !!v; fails = 0; try { fs.writeFileSync(file, JSON.stringify({ on: st.on }, null, 2)); } catch (e) {} o.log('strofa in risalto', st.on ? 'accesa' : 'spenta'); if (st.on) { st.status = ''; run(); } else { o.ear.need(false); if (timer) { clearInterval(timer); timer = null; } stop(); state(); } return view(); },
     /* s: { key, title, blocks } oppure niente. Il processo resta pronto fra un canto e l'altro: caricarlo costa un paio di secondi */
-    song(s) { s = s && s.key && Array.isArray(s.blocks) && s.blocks.length > 1 ? { key: String(s.key), title: String(s.title || ''), blocks: s.blocks.map(String).slice(0, 60) } : null;
+    song(s) { s = s && s.key && Array.isArray(s.blocks) && s.blocks.length > 1 ? { key: String(s.key), title: String(s.title || ''), letto: !!s.letto, blocks: s.blocks.map(String).slice(0, s.letto ? 150 : 60) } : null;
       if ((s && s.key) === (song && song.key)) return; song = s; mood = ''; st.key = s ? s.key : ''; set({ blk: null, p: 0 });
       if (host && ready) host.postMessage({ t: 'canto', song: s }); run(); },
-    calm: () => st.on && st.blk !== null,
+    calm: () => (st.on && st.blk !== null ? (song && song.letto ? 'letto' : 'canto') : 0),
     wants: () => st.on && possible(),
     boot() { run(); },
     stats() { const r = ms; ms = { n: 0, tot: 0, max: 0, lit: 0, on: 0 }; return r; },
