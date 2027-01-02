@@ -259,7 +259,7 @@ button{cursor:pointer}
 .tile--add:focus-within{outline:2px solid var(--cue);outline-offset:2px}
 
 .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.bar input[type=text],.bar input[type=search],.bar input[type=number]{flex:1;min-width:150px;padding:7px 10px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
+.bar input[type=text],.bar input[type=password],.bar input[type=search],.bar input[type=number]{flex:1;min-width:150px;padding:7px 10px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
 .bar select{max-width:100%;padding:6px 8px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .seg button{border:0;background:none;padding:5px 11px;color:var(--muted)}
@@ -3656,7 +3656,7 @@ function mountRegia(root){
     const box=h('div',{class:'sg-box',id:'el-box'}); El.up=null; if(!Sg.el||!Sg.el.elState) return box;
     const got=r=>{ if(r) El.v=r; if(El.up) El.up(); };
     const on=h('input',{type:'checkbox',id:'el-on',onchange:e=>Sg.el.elSet(e.target.checked).then(got)}),
-      key=h('input',{type:'password',class:'in',style:'flex:0 1 260px',id:'el-key',autocomplete:'off',spellcheck:false,'aria-label':'Chiave API di ElevenLabs'}),
+      key=h('input',{type:'password',style:'flex:0 1 260px',id:'el-key',autocomplete:'off',spellcheck:false,'aria-label':'Chiave API di ElevenLabs'}),
       sv=h('button',{class:'btn',type:'button',id:'el-save',text:'Salva chiave',onclick:()=>{ const k=key.value.trim(); if(!k){ key.focus(); return; } Sg.el.elKey(k).then(r=>{ key.value=''; got(r); }); }}),
       tr=h('button',{class:'btn',type:'button',id:'el-test',text:'Prova',onclick:()=>{ tr.disabled=true; Sg.el.elTest().then(got).finally(()=>{ tr.disabled=false; }); }}),
       rt=h('p',{class:'note',role:'status',id:'el-prova'}), stt=h('p',{class:'note',role:'status',id:'el-st'}), txt=h('p',{class:'sg-heard',id:'el-heard'});
